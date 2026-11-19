@@ -518,7 +518,7 @@ void DrummerEditor::refreshSection()
     resized();
 
     const auto& s = a.sections[(size_t) selectedSection];
-    const bool edge = s.role == SectionRole::Intro || s.role == SectionRole::Outro;
+    const bool edge = s.role == SectionRole::Intro || s.role == SectionRole::Outro || s.role == SectionRole::Break;
     sectionLetter.setText (a.letterFor (s), juce::dontSendNotification);
     sectionLetter.setColour (juce::Label::textColourId, theme::labelColour (s.label, edge));
     sectionName.setText (roleName (s.role), juce::dontSendNotification);

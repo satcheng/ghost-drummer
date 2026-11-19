@@ -9,6 +9,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "export/MidiExport.h"
+#include "analysis/Structure.h"
 
 namespace
 {
@@ -85,6 +86,14 @@ int main (int argc, char* argv[])
     pump (100); // regenerar tras cambiar parámetros
 
     const auto& a = proc->getAnalysis();
+    if (std::getenv ("DG_DEBUG") != nullptr) // curva de novedad y energía por compás
+    {
+        auto nov = structure::novelty (structure::selfSimilarity (a), a.barEnergy, 4);
+        for (int b = 0; b < a.numBars; ++b)
+            std::cout << b + 1 << ":" << juce::String (nov[(size_t) b], 2) << "/" << juce::String (a.barEnergy[(size_t) b], 2)
+                      << (b % 8 == 7 ? "\n" : "  ");
+        std::cout << "\n";
+    }
     for (auto& s : a.sections)
         std::cout << "  " << a.letterFor (s) << " " << roleName (s.role) << ": compases " << s.firstBar + 1 << "-"
                   << s.firstBar + s.numBars << ", energía " << juce::roundToInt (s.energy * 100) << "%"
@@ -112,10 +121,17 @@ int main (int argc, char* argv[])
     }
 
     // Mezcla con la toma (si está a otra frecuencia se avisa: no se remuestrea)
-    juce::AudioBuffer<float> take ((int) reader->numChannels, (int) reader->lengthInSamples);
-    reader->read (&take, 0, take.getNumSamples(), 0, true, true);
-    if (std::abs (reader->sampleRate - rate) > 1.0)
-        std::cout << "  Aviso: la toma va a " << reader->sampleRate << " Hz; la mezcla no la remuestrea\n";
+    juce::AudioBuffer<float> original ((int) reader->numChannels, (int) reader->lengthInSamples);
+    reader->read (&original, 0, original.getNumSamples(), 0, true, true);
+
+    // La toma se remuestrea a la frecuencia del render
+    const double ratio = reader->sampleRate / rate;
+    juce::AudioBuffer<float> take (original.getNumChannels(), (int) (original.getNumSamples() / ratio));
+    for (int ch = 0; ch < take.getNumChannels(); ++ch)
+    {
+        juce::LagrangeInterpolator interp;
+        interp.process (ratio, original.getReadPointer (ch), take.getWritePointer (ch), take.getNumSamples());
+    }
     // Toma y batería a un nivel parecido (RMS), como en una mezcla de maqueta
     const int common = juce::jmin (take.getNumSamples(), len);
     const float drumsRms = drums.getRMSLevel (0, 0, common), takeRms = take.getRMSLevel (0, 0, common);

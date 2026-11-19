@@ -126,7 +126,7 @@ void SongView::paintSections (juce::Graphics& g, juce::Rectangle<float> area)
         g.setColour (sel ? theme::accent : juce::Colour (0xff33333b));
         g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, sel ? 2.0f : 1.0f);
 
-        const bool edge = s.role == SectionRole::Intro || s.role == SectionRole::Outro;
+        const bool edge = s.role == SectionRole::Intro || s.role == SectionRole::Outro || s.role == SectionRole::Break;
         auto text = r.reduced (8.0f, 0.0f);
         g.setFont (theme::title (13.0f));
         g.setColour (theme::labelColour (s.label, edge));

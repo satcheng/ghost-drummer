@@ -11,9 +11,9 @@ inline constexpr int stepsPerBeat = 4;
 inline constexpr int numBarFeatures = 12 + 8; // croma + bandas de energía
 inline constexpr int wavePointsPerBar = 48;
 
-enum class SectionRole : uint8_t { Intro, Verse, Chorus, Bridge, Other, Outro };
+enum class SectionRole : uint8_t { Intro, Verse, Chorus, Bridge, Other, Outro, Break };
 
-inline const char* roleName (SectionRole r)
+inline juce::String roleName (SectionRole r)
 {
     switch (r)
     {
@@ -22,6 +22,7 @@ inline const char* roleName (SectionRole r)
         case SectionRole::Chorus: return "Estribillo";
         case SectionRole::Bridge: return "Puente";
         case SectionRole::Outro:  return "Final";
+        case SectionRole::Break:  return juce::String::fromUTF8 ("Parón");
         case SectionRole::Other:  return "Parte";
         default:                  return "Parte";
     }
@@ -65,7 +66,7 @@ struct SongAnalysis
     // Letra visible de una sección: «·» para intro y final, A, B, C... para el resto
     juce::String letterFor (const Section& s) const
     {
-        if (s.role == SectionRole::Intro || s.role == SectionRole::Outro)
+        if (s.role == SectionRole::Intro || s.role == SectionRole::Outro || s.role == SectionRole::Break)
             return juce::String::charToString (0x00B7);
         return juce::String::charToString ((juce::juce_wchar) ('A' + juce::jmin (s.label, 25)));
     }
@@ -135,7 +136,7 @@ struct SongAnalysis
             s.firstBar = in.readInt();
             s.numBars = in.readInt();
             s.label = in.readInt();
-            s.role = (SectionRole) juce::jlimit (0, 5, (int) in.readByte());
+            s.role = (SectionRole) juce::jlimit (0, 6, (int) in.readByte());
             s.energy = in.readFloat();
             s.fill = in.readBool();
             s.crash = in.readBool();

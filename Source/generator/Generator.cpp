@@ -184,10 +184,11 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         // - resto: el groove completo
         enum class Mode { Tacet, Light, Full };
         const bool intro = s.role == SectionRole::Intro;
-        const Mode mode = intro && level < 0.3f ? Mode::Tacet
+        const bool isBreak = s.role == SectionRole::Break;
+        const Mode mode = (isBreak || (intro && level < 0.3f)) ? Mode::Tacet
                         : (level < 0.3f || (intro && level < 0.45f)) ? Mode::Light
                         : Mode::Full;
-        const auto& ref = (intro && ! isLast) ? a.sections[si + 1] : s;
+        const auto& ref = ((intro || isBreak) && ! isLast) ? a.sections[si + 1] : s;
         const auto choice = choices[keyOf (ref)];
         const auto& g = *choice.groove;
 
@@ -206,7 +207,16 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             const auto& steady = g.steadyBars;
             auto hits = g.bars[(size_t) steady[(size_t) ((choice.start + i) % (int) steady.size())]];
             if (mode == Mode::Tacet)
+            {
                 hits.clear();
+                // Parón: si la toma corta con un golpe, la batería lo marca con la banda y calla
+                if (isBreak && i == 0 && si > 0 && a.stepAccent[(size_t) (bar * steps)] > 0.5f)
+                {
+                    const auto vel = (uint8_t) juce::jlimit (60, 120, (int) (127.0f * sectionLevel (a.sections[si - 1], p)));
+                    hits.push_back ({ 0, kit::Crash, vel });
+                    hits.push_back ({ 0, kit::Kick, vel });
+                }
+            }
             else if (mode == Mode::Light)
             {
                 hits.erase (std::remove_if (hits.begin(), hits.end(), [] (auto& h)

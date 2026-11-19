@@ -113,42 +113,92 @@ std::vector<float> novelty (const std::vector<std::vector<float>>& s, const std:
     return nov;
 }
 
-std::vector<int> pickBoundaries (const std::vector<float>& nov, int n, int minLen, int maxLen)
+std::vector<std::pair<int, int>> findBreaks (const std::vector<float>& energy)
 {
-    // Puntuación: novedad + preferencia por múltiplos de 4 y 8 compases
-    std::vector<std::pair<float, int>> candidates;
-    for (int b = minLen; b <= n - minLen; ++b)
+    // Rachas de 1 a 4 compases muy flojos con música antes y después
+    std::vector<std::pair<int, int>> breaks;
+    const int n = (int) energy.size();
+    for (int b = 1; b < n; ++b)
     {
-        const bool isPeak = nov[(size_t) b] >= nov[(size_t) b - 1] && (b + 1 >= n || nov[(size_t) b] >= nov[(size_t) b + 1]);
-        float score = nov[(size_t) b] + (b % 4 == 0 ? 0.12f : 0.0f) + (b % 8 == 0 ? 0.05f : 0.0f);
-        if (isPeak || b % 4 == 0)
-            candidates.push_back ({ score, b });
+        if (energy[(size_t) b] >= 0.2f || energy[(size_t) b - 1] < 0.2f)
+            continue;
+        int e = b;
+        while (e < n && energy[(size_t) e] < 0.2f)
+            ++e;
+        if (e < n && e - b <= 4)
+            breaks.push_back ({ b, e });
+        b = e;
     }
-    std::sort (candidates.begin(), candidates.end(), std::greater<>());
+    return breaks;
+}
 
-    std::vector<int> bounds { 0, n };
-    for (auto& [score, b] : candidates)
+namespace
+{
+// Lo típica que es una sección de L compases
+float lengthPrior (int L)
+{
+    switch (L)
     {
-        if (score < 0.45f)
-            break;
-        if (std::all_of (bounds.begin(), bounds.end(), [&] (int x) { return std::abs (x - b) >= minLen; }))
-            bounds.push_back (b);
+        case 8:  return 0.3f;
+        case 16: return 0.25f;
+        case 4:  return 0.15f;
+        case 12: return 0.15f;
+        case 6: case 10: case 14: return -0.05f;
+        case 2:  return -0.35f;
+        default: return L > 16 ? -0.3f - 0.05f * (float) (L - 16) : -0.3f;
+    }
+}
+
+// Mejores fronteras dentro de [from, to) por programación dinámica
+void segmentSpan (const std::vector<float>& nov, int from, int to, std::vector<int>& bounds)
+{
+    const int len = to - from;
+    if (len < 6)
+        return; // demasiado corto para partirlo
+    constexpr int maxLen = 24;
+    constexpr float boundaryCost = 0.4f;
+    std::vector<float> best ((size_t) len + 1, -1.0e9f);
+    std::vector<int> prev ((size_t) len + 1, -1);
+    best[0] = 0.0f;
+    for (int e = 2; e <= len; ++e)
+        for (int b = juce::jmax (0, e - maxLen); b <= e - 2; ++b)
+        {
+            if (best[(size_t) b] < -1.0e8f)
+                continue;
+            const float gain = b == 0 ? 0.0f : nov[(size_t) (from + b)] - boundaryCost;
+            const float score = best[(size_t) b] + gain + lengthPrior (e - b);
+            if (score > best[(size_t) e])
+            {
+                best[(size_t) e] = score;
+                prev[(size_t) e] = b;
+            }
+        }
+    for (int e = len; e > 0 && prev[(size_t) e] > 0; e = prev[(size_t) e])
+        bounds.push_back (from + prev[(size_t) e]);
+}
+} // namespace
+
+std::vector<int> segment (const std::vector<float>& nov, const std::vector<float>& energy)
+{
+    const int n = (int) nov.size();
+    std::vector<int> bounds { 0, n };
+    for (auto [b, e] : findBreaks (energy))
+    {
+        bounds.push_back (b);
+        bounds.push_back (e);
     }
     std::sort (bounds.begin(), bounds.end());
+    bounds.erase (std::unique (bounds.begin(), bounds.end()), bounds.end());
 
-    // Secciones demasiado largas se parten por la mitad (en múltiplo de 4 si se puede)
-    for (size_t i = 0; i + 1 < bounds.size(); ++i)
-    {
-        const int len = bounds[i + 1] - bounds[i];
-        if (len > maxLen)
-        {
-            int mid = bounds[i] + len / 2;
-            if (len >= 8)
-                mid = bounds[i] + ((len / 2 + 2) / 4) * 4;
-            bounds.insert (bounds.begin() + (long) i + 1, mid);
-            --i; // revisar de nuevo la primera mitad
-        }
-    }
+    // La cola final floja (el último acorde sonando) va con la última sección
+    int tail = n;
+    while (tail > 1 && energy[(size_t) tail - 1] < 0.2f)
+        --tail;
+
+    const auto fixed = bounds;
+    for (size_t i = 0; i + 1 < fixed.size(); ++i)
+        segmentSpan (nov, fixed[i], i + 2 == fixed.size() ? juce::jmax (fixed[i] + 1, tail) : fixed[i + 1], bounds);
+    std::sort (bounds.begin(), bounds.end());
     return bounds;
 }
 
@@ -161,7 +211,9 @@ void detectSections (SongAnalysis& a)
 
     auto ssm = selfSimilarity (a);
     auto nov = novelty (ssm, a.barEnergy, 4);
-    auto bounds = n >= 8 ? pickBoundaries (nov, n, 4, 16) : std::vector<int> { 0, n };
+    auto bounds = n >= 8 ? segment (nov, a.barEnergy) : std::vector<int> { 0, n };
+    const auto breaks = findBreaks (a.barEnergy);
+    auto isBreak = [&] (int firstBar) { return std::any_of (breaks.begin(), breaks.end(), [&] (auto& br) { return br.first == firstBar; }); };
 
     // Matriz normalizada (z-score fuera de la diagonal) para comparar secciones entre sí
     double m = 0.0, sq = 0.0;
@@ -203,10 +255,18 @@ void detectSections (SongAnalysis& a)
     int nextLabel = 0;
     for (size_t i = 0; i < secs.size(); ++i)
     {
+        if (isBreak (secs[i].firstBar))
+        {
+            secs[i].role = SectionRole::Break;
+            secs[i].label = 1000; // aparte
+            continue;
+        }
         double best = 0.6; // medio sigma largo por encima del parecido medio
         int label = -1;
         for (size_t j = 0; j < i; ++j)
         {
+            if (secs[j].role == SectionRole::Break)
+                continue;
             const double sim = similarity (secs[i], secs[j]);
             if (sim > best)
             {
@@ -217,11 +277,29 @@ void detectSections (SongAnalysis& a)
         secs[i].label = label >= 0 ? label : nextLabel++;
     }
 
+    // Una parte que se repite seguida es una sola sección (hasta 16 compases)
+    for (size_t i = 1; i < secs.size();)
+    {
+        auto& prevSec = secs[i - 1];
+        const auto& cur = secs[i];
+        if (cur.role != SectionRole::Break && prevSec.role != SectionRole::Break && cur.label == prevSec.label
+            && prevSec.numBars + cur.numBars <= 16)
+        {
+            prevSec.energy = (prevSec.energy * (float) prevSec.numBars + cur.energy * (float) cur.numBars) / (float) (prevSec.numBars + cur.numBars);
+            prevSec.numBars += cur.numBars;
+            secs.erase (secs.begin() + (long) i);
+        }
+        else
+            ++i;
+    }
+
     // Papel de cada etiqueta por energía y número de apariciones
     std::map<int, int> occurrences;
     std::map<int, float> labelEnergy;
     for (auto& s : secs)
     {
+        if (s.role == SectionRole::Break)
+            continue;
         occurrences[s.label]++;
         labelEnergy[s.label] += s.energy * (float) s.numBars;
     }
@@ -245,6 +323,8 @@ void detectSections (SongAnalysis& a)
     for (size_t i = 0; i < secs.size(); ++i)
     {
         auto& s = secs[i];
+        if (s.role == SectionRole::Break)
+            continue;
         const bool single = occurrences[s.label] == 1;
         if (s.label == chorus)
             s.role = SectionRole::Chorus;
@@ -263,7 +343,7 @@ void detectSections (SongAnalysis& a)
     // Letras en orden de aparición, sin contar intro ni final
     std::map<int, int> letters;
     for (auto& s : secs)
-        if (s.role != SectionRole::Intro && s.role != SectionRole::Outro && ! letters.count (s.label))
+        if (s.role != SectionRole::Intro && s.role != SectionRole::Outro && s.role != SectionRole::Break && ! letters.count (s.label))
         {
             const int next = (int) letters.size();
             letters[s.label] = next;
@@ -276,8 +356,11 @@ void detectSections (SongAnalysis& a)
     for (size_t i = 0; i < secs.size(); ++i)
     {
         auto& s = secs[i];
-        s.crash = i > 0 && (i == 0 || s.energy >= secs[i - 1].energy - 0.15f) && s.role != SectionRole::Outro;
-        s.fill = i + 1 < secs.size();
+        const bool nextIsBreak = i + 1 < secs.size() && secs[i + 1].role == SectionRole::Break;
+        s.crash = i > 0 && s.energy >= secs[i - 1].energy - 0.15f && s.role != SectionRole::Outro && s.role != SectionRole::Break;
+        if (i > 0 && secs[i - 1].role == SectionRole::Break && s.role != SectionRole::Outro)
+            s.crash = true; // se vuelve del parón con crash
+        s.fill = i + 1 < secs.size() && ! nextIsBreak;
     }
     a.sections = std::move (secs);
 }
