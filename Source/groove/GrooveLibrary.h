@@ -36,6 +36,8 @@ struct Groove
     bool usesRide = false;
     float timeKeepersPerBar = 0.0f; // golpes de hi-hat, ride o crash por compás
     float tomsPerBar = 0.0f;
+    float backbeat = 0.0f;         // proporción de compases con caja en 2 y 4
+    std::vector<int> steadyBars;   // compases de groove (sin fills camuflados), del 1 en adelante
 };
 
 struct Library
@@ -126,6 +128,33 @@ struct Library
             g.timeKeepersPerBar /= (float) g.bars.size();
             g.tomsPerBar /= (float) g.bars.size();
         }
+
+        // Caja en 2 y 4, y compases "estables": sin toms ni mucha más densidad que la mediana
+        std::vector<size_t> sizes;
+        for (auto& bar : g.bars)
+            sizes.push_back (bar.size());
+        std::sort (sizes.begin(), sizes.end());
+        const float median = sizes.empty() ? 0.0f : (float) sizes[sizes.size() / 2];
+        int backbeatBars = 0;
+        g.steadyBars.clear();
+        for (int b = 0; b < (int) g.bars.size(); ++b)
+        {
+            const auto& bar = g.bars[(size_t) b];
+            auto snareNear = [&] (int beat)
+            {
+                return std::any_of (bar.begin(), bar.end(), [&] (auto& h)
+                    { return h.piece == kit::Snare && h.velocity > 50 && std::abs (h.offset - beat * ticksPerBeat) < ticksPerBeat / 6; });
+            };
+            if (snareNear (1) && snareNear (3))
+                ++backbeatBars;
+            const bool toms = std::any_of (bar.begin(), bar.end(), [] (auto& h) { return kit::isTom (h.piece); });
+            if (b > 0 && ! toms && (float) bar.size() <= median * 1.4f + 1.0f && bar.size() >= 3)
+                g.steadyBars.push_back (b);
+        }
+        g.backbeat = g.bars.empty() ? 0.0f : (float) backbeatBars / (float) g.bars.size();
+        if (g.steadyBars.empty())
+            for (int b = g.bars.size() > 1 ? 1 : 0; b < (int) g.bars.size(); ++b)
+                g.steadyBars.push_back (b);
     }
 };
 } // namespace groove

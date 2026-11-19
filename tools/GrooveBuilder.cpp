@@ -26,6 +26,40 @@ int mapStyle (const juce::String& s)
     return -1;
 }
 
+// El batería del dataset se mueve respecto al clic a lo largo de la toma (hasta 30-40 ms).
+// Sobre una toma grabada a clic eso suena descuadrado: se quita la deriva de cada compás
+// (mediana de los golpes en negras) y se limita el microtiming que queda a ±25 ms,
+// medido contra la semicorchea o el tresillo más cercano (respeta el swing).
+void tighten (std::vector<std::vector<groove::Hit>>& bars, int bpm)
+{
+    constexpr int q = groove::ticksPerBeat;
+    const int maxDev = juce::jmax (8, (int) std::lround (0.025 * bpm / 60.0 * q));
+    for (auto& bar : bars)
+    {
+        std::vector<int> devs;
+        for (auto& h : bar)
+        {
+            const int dev = h.offset - (int) std::lround (h.offset / (double) q) * q;
+            if (std::abs (dev) < q / 8 && h.velocity > 40)
+                devs.push_back (dev);
+        }
+        int drift = 0;
+        if (devs.size() >= 2)
+        {
+            std::nth_element (devs.begin(), devs.begin() + (long) devs.size() / 2, devs.end());
+            drift = devs[devs.size() / 2];
+        }
+        for (auto& h : bar)
+        {
+            const int off = h.offset - drift;
+            const int g16 = (int) std::lround (off / (q / 4.0)) * (q / 4);
+            const int g3 = (int) std::lround (off / (q / 3.0)) * (q / 3);
+            const int grid = std::abs (off - g3) < std::abs (off - g16) ? g3 : g16;
+            h.offset = (int16_t) (grid + juce::jlimit (-maxDev, maxDev, off - grid));
+        }
+    }
+}
+
 // Separa el CSV respetando que no hay comillas en info.csv
 juce::StringArray splitCsv (const juce::String& line)
 {
@@ -118,6 +152,7 @@ int main (int argc, char* argv[])
             continue;
         }
 
+        tighten (bars, g.bpm);
         for (auto& b : bars)
             std::sort (b.begin(), b.end(), [] (auto& x, auto& y) { return x.offset < y.offset; });
         g.bars = std::move (bars);

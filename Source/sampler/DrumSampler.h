@@ -185,7 +185,7 @@ private:
 
     std::array<std::array<std::array<Sample, kit::numRoundRobins>, kit::numLayers>, kit::NumPieces> samples;
     std::array<int, kit::NumPieces> nextRoundRobin {};
-    std::array<float, kit::NumPieces> pieceGain { 1.0f, 0.9f, 0.7f, 0.55f, 0.5f, 0.55f, 0.8f, 0.8f, 0.85f, 0.6f, 0.55f, 0.55f };
+    std::array<float, kit::NumPieces> pieceGain { 1.0f, 1.0f, 0.7f, 0.42f, 0.4f, 0.45f, 0.8f, 0.8f, 0.85f, 0.5f, 0.45f, 0.45f };
     std::array<Voice, 64> voices;
     double hostSampleRate = 44100.0;
     uint64_t ageCounter = 0;

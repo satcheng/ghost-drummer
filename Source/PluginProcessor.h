@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_dsp/juce_dsp.h>
 #include "analysis/SongAnalysis.h"
 #include "core/Performance.h"
 #include "generator/Generator.h"
@@ -103,6 +104,11 @@ private:
     std::shared_ptr<const Performance> playing;
 
     std::atomic<float>* volumeDb = nullptr;
+    std::atomic<float>* room = nullptr;
+
+    // Bus de batería: compresión suave y sala corta, como en una mezcla real
+    juce::dsp::Compressor<float> busCompressor;
+    juce::dsp::Reverb busRoom;
     double demoSecondsPlayed = 0.0;
     double currentSampleRate = 44100.0;
 

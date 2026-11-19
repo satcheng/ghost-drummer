@@ -37,18 +37,23 @@ std::vector<Candidate> rankedPool (const groove::Library& lib, groove::Style sty
     return pool;
 }
 
-const groove::Groove* chooseBeat (const std::vector<Candidate>& pool, float level, float complexity, double bpm, juce::Random& rng)
+const groove::Groove* chooseBeat (const std::vector<Candidate>& pool, float level, float complexity, double bpm,
+                                  bool wantsBackbeat, juce::Random& rng)
 {
     const groove::Groove* best = nullptr;
     float bestScore = 1.0e9f;
     for (auto& c : pool)
     {
         const float tempo = std::abs (std::log2 ((float) c.groove->bpm / (float) bpm));
-        const float score = std::abs (c.loudRank - level) + 0.7f * std::abs (c.densRank - complexity)
+        // Densidad buscada: la complejidad, pero las secciones flojas tocan con menos notas
+        const float density = 0.5f * complexity + 0.5f * level;
+        const float score = std::abs (c.loudRank - level) + 0.7f * std::abs (c.densRank - density)
                           + 0.35f * tempo + 0.12f * rng.nextFloat()
                           // Un groove de base marca el tiempo con platos y deja los toms para los fills
                           + (c.groove->timeKeepersPerBar < 4.0f ? 0.6f : 0.0f)
-                          + 0.5f * juce::jmin (1.0f, c.groove->tomsPerBar / 4.0f);
+                          + 0.5f * juce::jmin (1.0f, c.groove->tomsPerBar / 4.0f)
+                          // En rock, pop, hip-hop y shuffle la caja va en 2 y 4
+                          + (wantsBackbeat ? 0.9f * (1.0f - c.groove->backbeat) : 0.0f);
         if (score < bestScore)
         {
             bestScore = score;
@@ -137,9 +142,9 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
     for (auto& [key, lv] : levelByKey)
     {
         juce::Random rng ((juce::int64) p.seed * 7919 + key);
-        const auto* g = chooseBeat (beats, lv.first / (float) lv.second, p.complexity, a.bpm, rng);
-        const int nb = (int) g->bars.size();
-        choices[key] = { g, nb > 1 ? rng.nextInt (nb - 1) : 0 };
+        const bool backbeat = p.style == groove::Rock || p.style == groove::Pop || p.style == groove::HipHop || p.style == groove::Shuffle;
+        const auto* g = chooseBeat (beats, lv.first / (float) lv.second, p.complexity, a.bpm, backbeat, rng);
+        choices[key] = { g, rng.nextInt ((int) g->steadyBars.size()) };
     }
 
     juce::Random jitterRng ((juce::int64) p.seed);
@@ -151,7 +156,6 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         const float level = sectionLevel (s, p);
         const auto choice = choices[keyOf (s)];
         const auto& g = *choice.groove;
-        const int nb = (int) g.bars.size();
         const bool isLast = si + 1 == a.sections.size();
         const bool nextStartsSilent = ! isLast && a.isSilentBar (a.sections[si + 1].firstBar);
 
@@ -166,8 +170,9 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             if (a.isSilentBar (bar))
                 continue;
 
-            // Compases consecutivos del groove original (el compás 0 se salta: suele ser la entrada)
-            auto hits = g.bars[(size_t) (nb > 1 ? 1 + (choice.start + i) % (nb - 1) : 0)];
+            // Compases consecutivos del groove original, saltando la entrada y los fills que el batería metió
+            const auto& steady = g.steadyBars;
+            auto hits = g.bars[(size_t) steady[(size_t) ((choice.start + i) % (int) steady.size())]];
 
             // Fill en el último compás: más largo cuanto más intensa la sección o más sube la siguiente
             const bool fillBar = s.fill && i == s.numBars - 1 && ! isLast && ! nextStartsSilent;
@@ -206,17 +211,20 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                 for (int k = 0; k < steps; ++k)
                 {
                     const auto gs = (size_t) (bar * steps + k);
-                    acc[(size_t) k] = juce::jmax (a.stepLow[gs], 0.7f * a.stepAccent[gs]);
+                    acc[(size_t) k] = a.stepLow[gs]; // el bombo sigue a los graves (bajo, bombo de la toma)
                     barMean += acc[(size_t) k] / (float) steps;
                 }
-                const float threshold = juce::jmax (0.45f + 0.45f * (1.0f - p.followAccents), 2.0f * barMean);
+                // Solo los acentos claros, en corcheas (semicorcheas si se pide mucho), sin pegarse a otro golpe
+                const float threshold = juce::jmax (0.65f + 0.3f * (1.0f - p.followAccents), 2.5f * barMean);
                 int added = 0;
-                const int maxAdded = 1 + (int) std::round (2.0f * p.followAccents);
-                for (int k = 0; k < steps && added < maxAdded; ++k)
+                const int maxAdded = p.followAccents < 0.3f ? 0 : p.followAccents < 0.8f ? 1 : 2;
+                const int stride = p.followAccents > 0.8f ? 1 : 2;
+                for (int k = 0; k < steps && added < maxAdded; k += stride)
                 {
                     const int tick = k * stepTicks;
                     if (acc[(size_t) k] < threshold
-                        || hasPieceNear (hits, tick, stepTicks / 2, { kit::Kick, kit::Snare, kit::SideStick }))
+                        || hasPieceNear (hits, tick, stepTicks * 3 / 2, { kit::Kick })
+                        || hasPieceNear (hits, tick, stepTicks / 2, { kit::Snare, kit::SideStick }))
                         continue;
                     hits.push_back ({ (int16_t) tick, kit::Kick, (uint8_t) (70 + 40 * acc[(size_t) k]) });
                     ++added;
@@ -224,8 +232,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             }
 
             // Dinámica: compases más fuertes que la media de la sección suenan más
-            const float barGain = juce::jlimit (0.55f, 1.2f, 0.85f + 0.35f * (a.barEnergy[(size_t) bar] - s.energy)
-                                                             + 0.3f * (level - 0.5f));
+            const float barGain = juce::jlimit (0.5f, 1.2f, 0.6f + 0.6f * level + 0.25f * (a.barEnergy[(size_t) bar] - s.energy));
             for (auto& h : hits)
             {
                 const int g16 = (int) std::lround (h.offset / (double) stepTicks) * stepTicks;

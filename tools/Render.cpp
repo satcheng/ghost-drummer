@@ -116,9 +116,13 @@ int main (int argc, char* argv[])
     reader->read (&take, 0, take.getNumSamples(), 0, true, true);
     if (std::abs (reader->sampleRate - rate) > 1.0)
         std::cout << "  Aviso: la toma va a " << reader->sampleRate << " Hz; la mezcla no la remuestrea\n";
+    // Toma y batería a un nivel parecido (RMS), como en una mezcla de maqueta
+    const int common = juce::jmin (take.getNumSamples(), len);
+    const float drumsRms = drums.getRMSLevel (0, 0, common), takeRms = take.getRMSLevel (0, 0, common);
+    const float takeGain = takeRms > 0.0f ? 1.1f * drumsRms / takeRms : 1.0f;
     juce::AudioBuffer<float> mix (drums);
     for (int ch = 0; ch < 2; ++ch)
-        mix.addFrom (ch, 0, take, juce::jmin (ch, take.getNumChannels() - 1), 0, juce::jmin (take.getNumSamples(), len), 0.8f);
+        mix.addFrom (ch, 0, take, juce::jmin (ch, take.getNumChannels() - 1), 0, common, takeGain);
     const float peak = mix.getMagnitude (0, mix.getNumSamples());
     if (peak > 0.98f)
         mix.applyGain (0.98f / peak);

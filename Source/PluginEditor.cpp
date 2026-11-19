@@ -255,6 +255,7 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
     knobs.add (new Knob (p.params, "feel", "Feel"));
     knobs.add (new Knob (p.params, "humanize", "Humanize"));
     knobs.add (new Knob (p.params, "follow", "Acentos"));
+    knobs.add (new Knob (p.params, "room", "Sala"));
     knobs.add (new Knob (p.params, "volume", "Volumen"));
     for (auto* k : knobs)
         addAndMakeVisible (k);

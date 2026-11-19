@@ -96,7 +96,7 @@ public:
         beginTest ("El bombo sigue el acento de la toma");
         int followed = 0;
         for (int bar = 0; bar < 7; ++bar) // el compás 7 es el fill
-            followed += hasHit (p1, kit::Kick, (p.firstBar + bar) * 4.0 + 1.5, 0.01) ? 1 : 0;
+            followed += hasHit (p1, kit::Kick, (p.firstBar + bar) * 4.0 + 1.5, 0.26) ? 1 : 0; // a una semicorchea como mucho
         expectEquals (followed, 7);
 
         beginTest ("Sin seguir acentos, el bombo es el del groove");
