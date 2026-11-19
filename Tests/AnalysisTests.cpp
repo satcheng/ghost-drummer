@@ -1,0 +1,100 @@
+#include "SyntheticSong.h"
+#include "analysis/AudioAnalyzer.h"
+#include "analysis/Structure.h"
+
+namespace
+{
+const std::vector<int> chordA { 60, 64, 67 };      // Do mayor
+const std::vector<int> chordB { 57, 62, 65, 69 };  // Re menor con La grave
+
+SongAnalysis analyseVerseChorus()
+{
+    // Estrofa (A, floja, bombo en 1 y 3) / estribillo (B, fuerte, bombo sincopado) x2
+    std::vector<synth::Part> parts {
+        { 8, chordA, 0.4f, { 0, 8 } },
+        { 8, chordB, 1.0f, { 0, 6, 8, 14 } },
+        { 8, chordA, 0.4f, { 0, 8 } },
+        { 8, chordB, 1.0f, { 0, 6, 8, 14 } },
+    };
+    auto audio = synth::render (parts, 120.0, 44100.0);
+    analysis::Options opt;
+    opt.bpm = 120.0;
+    auto a = analysis::analyze (audio, 44100.0, opt);
+    structure::detectSections (a);
+    return a;
+}
+} // namespace
+
+class AnalysisTests : public juce::UnitTest
+{
+public:
+    AnalysisTests() : juce::UnitTest ("Análisis", "deGuevara") {}
+
+    void runTest() override
+    {
+        auto a = analyseVerseChorus();
+
+        beginTest ("Compases y rejilla");
+        expectEquals (a.numBars, 32);
+        expectEquals ((int) a.stepAccent.size(), 32 * 16);
+
+        beginTest ("Acentos graves en su semicorchea");
+        // Compás 2 (estrofa): golpes en 0 y 8, nada en 4
+        expectGreaterThan (a.stepLow[(size_t) (2 * 16 + 0)], 0.5f);
+        expectGreaterThan (a.stepLow[(size_t) (2 * 16 + 8)], 0.5f);
+        expectLessThan (a.stepLow[(size_t) (2 * 16 + 4)], 0.2f);
+        // Compás 10 (estribillo): síncopa en 6
+        expectGreaterThan (a.stepLow[(size_t) (10 * 16 + 6)], 0.5f);
+        expectLessThan (a.stepLow[(size_t) (10 * 16 + 5)], 0.2f);
+
+        beginTest ("Energía por compás");
+        expectGreaterThan (a.barEnergy[10], a.barEnergy[2] + 0.2f);
+
+        beginTest ("Secciones: fronteras cada 8 compases");
+        expectEquals ((int) a.sections.size(), 4);
+        if (a.sections.size() == 4)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                expectEquals (a.sections[(size_t) i].firstBar, i * 8);
+                expectEquals (a.sections[(size_t) i].numBars, 8);
+            }
+
+            beginTest ("Secciones: repeticiones con la misma etiqueta y papel");
+            expectEquals (a.sections[0].label, a.sections[2].label);
+            expectEquals (a.sections[1].label, a.sections[3].label);
+            expect (a.sections[0].label != a.sections[1].label);
+            expect (a.sections[1].role == SectionRole::Chorus);
+            expect (a.sections[0].role == SectionRole::Verse);
+
+            beginTest ("Ajustes iniciales de fill y crash");
+            expect (! a.sections[0].crash);
+            expect (a.sections[1].crash);
+            expect (a.sections[0].fill);
+            expect (! a.sections[3].fill);
+        }
+
+        beginTest ("Guardar y recuperar el análisis");
+        juce::MemoryOutputStream out;
+        a.write (out);
+        SongAnalysis b;
+        juce::MemoryInputStream in (out.getData(), out.getDataSize(), false);
+        expect (b.read (in));
+        expectEquals (b.numBars, a.numBars);
+        expectEquals ((int) b.sections.size(), (int) a.sections.size());
+        expectEquals (b.stepLow[(size_t) (10 * 16 + 6)], a.stepLow[(size_t) (10 * 16 + 6)]);
+
+        beginTest ("Datos corruptos no se aceptan");
+        juce::MemoryBlock junk (out.getData(), out.getDataSize() / 2);
+        juce::MemoryInputStream bad (junk, false);
+        SongAnalysis c;
+        expect (! c.read (bad) || ! c.isValid());
+
+        beginTest ("Silencio y audio muy corto");
+        juce::AudioBuffer<float> tiny (1, 100);
+        tiny.clear();
+        expect (! analysis::analyze (tiny, 44100.0, {}).isValid());
+    }
+};
+
+static AnalysisTests analysisTests;

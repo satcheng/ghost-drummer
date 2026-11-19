@@ -1,0 +1,162 @@
+#include "generator/Generator.h"
+#include "export/MidiExport.h"
+#include "core/Kit.h"
+
+namespace
+{
+groove::Library loadLibrary()
+{
+    groove::Library lib;
+    juce::FileInputStream in (juce::File (DG_RESOURCES_DIR).getChildFile ("grooves.bin"));
+    lib.read (in);
+    return lib;
+}
+
+// Análisis a mano: 16 compases, estrofa (8) y estribillo (8), acento grave en la semicorchea 6
+SongAnalysis makeAnalysis()
+{
+    SongAnalysis a;
+    a.bpm = 100.0;
+    a.numBars = 16;
+    a.stepAccent.assign (16 * 16, 0.1f);
+    a.stepLow.assign (16 * 16, 0.05f);
+    for (int bar = 0; bar < 16; ++bar)
+        a.stepLow[(size_t) (bar * 16 + 6)] = 1.0f;
+    a.barEnergy.assign (16, 0.4f);
+    for (int bar = 8; bar < 16; ++bar)
+        a.barEnergy[(size_t) bar] = 0.9f;
+    a.barLevelDb.assign (16, -20.0f);
+    a.barFeatures.assign (16, {});
+    a.wave.assign (16 * wavePointsPerBar, 0.5f);
+
+    Section verse { 0, 8, 0, SectionRole::Verse, 0.4f, true, false, 0.0f };
+    Section chorus { 8, 8, 1, SectionRole::Chorus, 0.9f, false, true, 0.0f };
+    a.sections = { verse, chorus };
+    return a;
+}
+
+bool hasHit (const Performance& p, int piece, double beat, double tolerance)
+{
+    return std::any_of (p.hits.begin(), p.hits.end(), [&] (auto& h)
+                        { return h.piece == piece && std::abs (h.beat - beat) <= tolerance; });
+}
+} // namespace
+
+class GeneratorTests : public juce::UnitTest
+{
+public:
+    GeneratorTests() : juce::UnitTest ("Generador", "deGuevara") {}
+
+    void runTest() override
+    {
+        beginTest ("La biblioteca de grooves carga");
+        const auto lib = loadLibrary();
+        expectGreaterThan ((int) lib.grooves.size(), 500);
+        for (int s = 0; s < groove::NumStyles; ++s)
+        {
+            const int beats = (int) std::count_if (lib.grooves.begin(), lib.grooves.end(),
+                                                   [&] (auto& g) { return g.style == s && ! g.isFill; });
+            expectGreaterThan (beats, 10, groove::styleNames[(size_t) s]);
+        }
+
+        const auto a = makeAnalysis();
+        generator::Params p;
+        p.humanize = 0.0f; // cuantizado: posiciones exactas
+        p.firstBar = 2;
+
+        beginTest ("Determinista con la misma semilla");
+        auto p1 = generator::generate (a, lib, p);
+        auto p2 = generator::generate (a, lib, p);
+        expectEquals ((int) p1.hits.size(), (int) p2.hits.size());
+        expect (! p1.hits.empty());
+        bool same = p1.hits.size() == p2.hits.size();
+        for (size_t i = 0; same && i < p1.hits.size(); ++i)
+            same = juce::exactlyEqual (p1.hits[i].beat, p2.hits[i].beat) && p1.hits[i].piece == p2.hits[i].piece;
+        expect (same);
+
+        beginTest ("Golpes dentro de la canción y ordenados");
+        const double start = p.firstBar * 4.0, end = (p.firstBar + a.numBars) * 4.0;
+        for (auto& h : p1.hits)
+        {
+            expectGreaterOrEqual (h.beat, start - 0.25);
+            expectLessThan (h.beat, end + 0.25);
+            expectGreaterThan (h.velocity, 0.0f);
+            expectLessOrEqual (h.velocity, 1.0f);
+        }
+        expect (std::is_sorted (p1.hits.begin(), p1.hits.end(), [] (auto& x, auto& y) { return x.beat < y.beat; }));
+
+        beginTest ("Crash al entrar en el estribillo, no en la estrofa");
+        expect (hasHit (p1, kit::Crash, (p.firstBar + 8) * 4.0, 0.01));
+        expect (! hasHit (p1, kit::Crash, p.firstBar * 4.0, 0.01));
+        expect (hasHit (p1, kit::Kick, (p.firstBar + 8) * 4.0, 0.01));
+
+        beginTest ("Fill al final de la estrofa");
+        expect (p1.sections.size() == 2 && p1.sections[0].hasFill && ! p1.sections[1].hasFill);
+
+        beginTest ("El bombo sigue el acento de la toma");
+        int followed = 0;
+        for (int bar = 0; bar < 7; ++bar) // el compás 7 es el fill
+            followed += hasHit (p1, kit::Kick, (p.firstBar + bar) * 4.0 + 1.5, 0.01) ? 1 : 0;
+        expectEquals (followed, 7);
+
+        beginTest ("Sin seguir acentos, el bombo es el del groove");
+        auto pNoFollow = p;
+        pNoFollow.followAccents = 0.0f;
+        auto p3 = generator::generate (a, lib, pNoFollow);
+        int kicks1 = 0, kicks3 = 0;
+        for (auto& h : p1.hits) kicks1 += h.piece == kit::Kick;
+        for (auto& h : p3.hits) kicks3 += h.piece == kit::Kick;
+        expectGreaterOrEqual (kicks1, kicks3);
+
+        beginTest ("Feel: por detrás retrasa todo");
+        auto pLate = p;
+        pLate.feelMs = 20.0f;
+        auto p4 = generator::generate (a, lib, pLate);
+        expect (p4.hits.size() == p1.hits.size());
+        if (p4.hits.size() == p1.hits.size())
+            expectWithinAbsoluteError (p4.hits[0].beat - p1.hits[0].beat, 0.020 * 100.0 / 60.0, 1.0e-6);
+
+        beginTest ("Más intensidad, más fuerte");
+        auto avgVel = [] (const Performance& perf)
+        {
+            double s = 0.0;
+            for (auto& h : perf.hits) s += h.velocity;
+            return s / (double) juce::jmax ((size_t) 1, perf.hits.size());
+        };
+        auto pSoft = p, pLoud = p;
+        pSoft.intensity = 0.1f;
+        pLoud.intensity = 0.9f;
+        expectGreaterThan (avgVel (generator::generate (a, lib, pLoud)), avgVel (generator::generate (a, lib, pSoft)));
+
+        beginTest ("Compases en silencio no llevan batería");
+        auto silent = a;
+        silent.barLevelDb[3] = -80.0f;
+        auto p5 = generator::generate (silent, lib, p);
+        const double b3 = (p.firstBar + 3) * 4.0;
+        expect (std::none_of (p5.hits.begin(), p5.hits.end(), [&] (auto& h) { return h.beat >= b3 + 0.1 && h.beat < b3 + 3.9; }));
+
+        beginTest ("Todos los estilos generan");
+        for (int s = 0; s < groove::NumStyles; ++s)
+        {
+            auto ps = p;
+            ps.style = (groove::Style) s;
+            expect (! generator::generate (a, lib, ps).hits.empty(), groove::styleNames[(size_t) s]);
+        }
+
+        beginTest ("Exportar MIDI");
+        auto midi = midiexport::toMidiFile (p1);
+        int noteOns = 0;
+        double firstTick = 1.0e9;
+        for (auto* ev : *midi.getTrack (0))
+            if (ev->message.isNoteOn())
+            {
+                ++noteOns;
+                firstTick = juce::jmin (firstTick, ev->message.getTimeStamp());
+                expectEquals (ev->message.getChannel(), 10);
+            }
+        expectEquals (noteOns, (int) p1.hits.size());
+        expectLessThan (firstTick, (double) midiexport::ticksPerQuarter); // el clip empieza en el compás de la toma
+    }
+};
+
+static GeneratorTests generatorTests;
