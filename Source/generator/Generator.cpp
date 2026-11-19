@@ -63,27 +63,50 @@ const groove::Groove* chooseBeat (const std::vector<Candidate>& pool, float leve
     return best;
 }
 
-int countFrom (const std::vector<groove::Hit>& bar, int fromTick)
+// Fill como lo tocaría un batería: arranca en la caja, baja por los toms (agudo, medio, base)
+// y crece en volumen hasta el siguiente compás. Las figuras salen de un vocabulario corto y
+// conocido; la semilla elige entre ellas.
+//   beats: tiempos que dura (los últimos del compás); subdivision: 2 corcheas, 3 tresillos, 4 semicorcheas
+std::vector<groove::Hit> makeFill (int beats, int subdivision, float level, bool kickOnBeats, juce::Random& rng)
 {
-    return (int) std::count_if (bar.begin(), bar.end(), [&] (auto& h) { return h.offset >= fromTick; });
-}
+    using P = kit::Piece;
+    const int perBeat = subdivision;
+    const int notes = beats * perBeat;
 
-const groove::Groove* chooseFill (const std::vector<Candidate>& pool, float level, int fromTick, juce::Random& rng)
-{
-    const groove::Groove* best = nullptr;
-    float bestScore = 1.0e9f;
-    for (auto& c : pool)
+    // Figura: una pieza por nota ('.' silencio). Se elige una de cada familia según la longitud.
+    static const std::vector<std::string> oneBeat4 { "SSSS", "SSHM", "S.HF", "SSMF" };
+    static const std::vector<std::string> twoBeats4 { "SSSSHHFF", "SSHHMMFF", "S.SSH.F.", "SSSSHMFF" };
+    static const std::vector<std::string> fourBeats4 { "S.S.S.S.SSHHMMFF", "S.S.SSSSHHHHFFFF", "SSSSS.SSHHMM.FFF" };
+    static const std::vector<std::string> oneBeat3 { "SSS", "SHF" };
+    static const std::vector<std::string> twoBeats3 { "SSSHHF", "SSHMMF" };
+    static const std::vector<std::string> oneBeat2 { "SS", "HF" };
+    static const std::vector<std::string> twoBeats2 { "SSHF", "SHMF" };
+
+    const std::vector<std::string>* pool = nullptr;
+    if (perBeat == 3)      pool = beats == 1 ? &oneBeat3 : &twoBeats3;
+    else if (perBeat == 2) pool = beats == 1 ? &oneBeat2 : &twoBeats2;
+    else                   pool = beats == 1 ? &oneBeat4 : beats == 2 ? &twoBeats4 : &fourBeats4;
+    std::string figure = (*pool)[(size_t) rng.nextInt ((int) pool->size())];
+    while ((int) figure.size() < notes)      // 4 tiempos con tresillos/corcheas: se dobla la de 2
+        figure = std::string (figure.size(), 'S').substr (0, (size_t) notes - figure.size()) + figure;
+
+    std::vector<groove::Hit> hits;
+    const int from = (4 - beats) * ticksPerBeat;
+    for (int n = 0; n < notes; ++n)
     {
-        if (countFrom (c.groove->bars[0], fromTick) < 3)
+        const char c = figure[(size_t) n];
+        if (c == '.')
             continue;
-        const float score = std::abs (c.loudRank - level) + 0.35f * rng.nextFloat();
-        if (score < bestScore)
-        {
-            bestScore = score;
-            best = c.groove;
-        }
+        const int piece = c == 'S' ? P::Snare : c == 'H' ? P::TomHigh : c == 'M' ? P::TomMid : P::TomFloor;
+        const float progress = (float) n / (float) juce::jmax (1, notes - 1);
+        const bool onBeat = n % perBeat == 0;
+        float v = (0.55f + 0.4f * level) * (0.75f + 0.25f * progress) * (onBeat ? 1.0f : 0.88f);
+        const int tick = from + n * ticksPerBeat / perBeat;
+        hits.push_back ({ (int16_t) tick, (uint8_t) piece, (uint8_t) juce::jlimit (20, 127, (int) (v * 127.0f)) });
+        if (kickOnBeats && onBeat)
+            hits.push_back ({ (int16_t) tick, P::Kick, (uint8_t) juce::jlimit (20, 127, (int) (v * 110.0f)) });
     }
-    return best;
+    return hits;
 }
 
 bool hasPieceNear (const std::vector<groove::Hit>& bar, int tick, int tolerance, std::initializer_list<int> pieces)
@@ -112,11 +135,8 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         return perf;
 
     auto beats = rankedPool (lib, p.style, false);
-    auto fills = rankedPool (lib, p.style, true);
     if (beats.empty())
         beats = rankedPool (lib, groove::Rock, false);
-    if (fills.empty())
-        fills = rankedPool (lib, groove::Rock, true);
     if (beats.empty())
         return perf;
 
@@ -199,24 +219,29 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                     h.velocity = (uint8_t) juce::jmax (1, h.velocity * 3 / 4);
             }
 
-            // Fill en el último compás: más largo cuanto más intensa la sección o más sube la siguiente
+            std::vector<groove::Hit> fillHits; // con su propio volumen: crece hacia la sección siguiente
+
+            // Fill en el último compás, según la transición:
+            // sube la energía -> 2 tiempos (4 si sube mucho y se pide complejidad); baja -> remate de 1 tiempo o nada
             const bool fillBar = s.fill && i == s.numBars - 1 && ! isLast && ! nextStartsSilent;
             if (fillBar)
             {
-                const float rise = a.sections[si + 1].energy - s.energy;
-                int fillBeats = (level > 0.75f || rise > 0.4f) ? 4 : (level > 0.35f || rise > 0.25f) ? 2 : 1;
-                if (mode == Mode::Tacet)
-                    fillBeats = 1;            // anacrusa
-                else if (mode == Mode::Light)
-                    fillBeats = juce::jmin (fillBeats, 2);
-                const int from = (4 - fillBeats) * ticksPerBeat - stepTicks / 4;
-                juce::Random rng ((juce::int64) p.seed * 104729 + (juce::int64) si);
-                if (const auto* f = chooseFill (fills, level, from, rng))
+                const auto& next = a.sections[si + 1];
+                const float rise = next.energy - s.energy;
+                juce::Random rng ((juce::int64) p.seed * 104729 + (juce::int64) (s.label * 31 + next.label));
+                int fillBeats = rise > 0.4f && p.complexity > 0.65f && mode == Mode::Full ? 4
+                              : rise > -0.15f ? 2
+                              : rise > -0.35f ? 1 : 0;
+                if (mode != Mode::Full)
+                    fillBeats = juce::jmin (fillBeats, 1); // anacrusa o remate corto
+                if (fillBeats > 0)
                 {
+                    const int subdivision = p.style == groove::Shuffle ? 3 : (a.bpm > 150.0 || p.complexity < 0.25f) ? 2 : 4;
+                    // Al bajar de energía el remate es más suave
+                    const float fillLevel = rise < -0.15f ? level * 0.7f : juce::jmax (level, sectionLevel (next, p));
+                    const int from = (4 - fillBeats) * ticksPerBeat - stepTicks / 4;
                     hits.erase (std::remove_if (hits.begin(), hits.end(), [&] (auto& h) { return h.offset >= from; }), hits.end());
-                    for (auto& h : f->bars[0])
-                        if (h.offset >= from)
-                            hits.push_back (h);
+                    fillHits = makeFill (fillBeats, subdivision, fillLevel, p.complexity > 0.5f && rise > 0.0f, rng);
                     info.hasFill = true;
                 }
             }
@@ -262,8 +287,12 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
 
             // Dinámica: compases más fuertes que la media de la sección suenan más
             const float barGain = juce::jlimit (0.5f, 1.2f, 0.6f + 0.6f * level + 0.25f * (a.barEnergy[(size_t) bar] - s.energy));
-            for (auto& h : hits)
+            const auto groovePart = hits.size();
+            hits.insert (hits.end(), fillHits.begin(), fillHits.end());
+            for (size_t hi = 0; hi < hits.size(); ++hi)
             {
+                const auto& h = hits[hi];
+                const float gain = hi < groovePart ? barGain : 1.0f;
                 const int g16 = (int) std::lround (h.offset / (double) stepTicks) * stepTicks;
                 const int g3 = (int) std::lround (h.offset / (ticksPerBeat / 3.0)) * (ticksPerBeat / 3);
                 const int grid = (tripletGrid && std::abs (h.offset - g3) < std::abs (h.offset - g16)) ? g3 : g16;
@@ -273,7 +302,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                 d.piece = h.piece;
                 d.beat = (p.firstBar + bar) * 4.0 + offset / ticksPerBeat + feelBeats
                        + jitterBeats * (2.0 * jitterRng.nextDouble() - 1.0);
-                d.velocity = juce::jlimit (0.02f, 1.0f, h.velocity / 127.0f * barGain
+                d.velocity = juce::jlimit (0.02f, 1.0f, h.velocity / 127.0f * gain
                                                          * (1.0f + velJitter * (2.0f * jitterRng.nextFloat() - 1.0f)));
                 perf.hits.push_back (d);
             }
