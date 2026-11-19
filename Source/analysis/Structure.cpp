@@ -100,7 +100,13 @@ std::vector<float> novelty (const std::vector<std::vector<float>>& s, const std:
     for (int b = 1; b < n; ++b)
         jump[(size_t) b] = std::abs (mean (energy, b, b + 4) - mean (energy, b - 4, b));
 
-    auto peakOf = [] (const std::vector<float>& x) { return juce::jmax (1.0e-6f, *std::max_element (x.begin(), x.end())); };
+    // Se normaliza con el máximo de la zona interior: la entrada y la cola (a menudo
+    // un compás casi en silencio) darían picos enormes que aplastarían el resto
+    auto peakOf = [n] (const std::vector<float>& x)
+    {
+        const int from = n > 8 ? 2 : 0, to = n > 8 ? n - 2 : n;
+        return juce::jmax (1.0e-6f, *std::max_element (x.begin() + from, x.begin() + to));
+    };
     const float np = peakOf (nov), jp = peakOf (jump);
     for (int b = 0; b < n; ++b)
         nov[(size_t) b] = 0.7f * nov[(size_t) b] / np + 0.3f * jump[(size_t) b] / jp;
@@ -177,7 +183,9 @@ void detectSections (SongAnalysis& a)
         double sum = 0.0;
         for (int k = 0; k < len; ++k)
             sum += (ssm[(size_t) (x.firstBar + k)][(size_t) (y.firstBar + k)] - m) / sd;
-        return sum / juce::jmax (1, len);
+        // Misma parte de la canción casi siempre tiene una energía parecida
+        const double energyGap = juce::jmax (0.0, std::abs ((double) x.energy - (double) y.energy) - 0.15);
+        return sum / juce::jmax (1, len) - 4.0 * energyGap;
     };
 
     std::vector<Section> secs;

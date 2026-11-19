@@ -45,7 +45,10 @@ const groove::Groove* chooseBeat (const std::vector<Candidate>& pool, float leve
     {
         const float tempo = std::abs (std::log2 ((float) c.groove->bpm / (float) bpm));
         const float score = std::abs (c.loudRank - level) + 0.7f * std::abs (c.densRank - complexity)
-                          + 0.35f * tempo + 0.12f * rng.nextFloat();
+                          + 0.35f * tempo + 0.12f * rng.nextFloat()
+                          // Un groove de base marca el tiempo con platos y deja los toms para los fills
+                          + (c.groove->timeKeepersPerBar < 4.0f ? 0.6f : 0.0f)
+                          + 0.5f * juce::jmin (1.0f, c.groove->tomsPerBar / 4.0f);
         if (score < bestScore)
         {
             bestScore = score;

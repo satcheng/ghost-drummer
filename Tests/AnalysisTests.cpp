@@ -74,6 +74,36 @@ public:
             expect (! a.sections[3].fill);
         }
 
+        beginTest ("Canción completa: intro, puente y cola final");
+        {
+            const std::vector<int> intro { 48, 55, 60, 64 }, bridge { 52, 59, 64, 67 };
+            std::vector<synth::Part> parts {
+                { 4, intro, 0.15f, { 0 } },
+                { 8, chordA, 0.4f, { 0, 8 } },
+                { 8, chordB, 1.0f, { 0, 6, 8, 14 } },
+                { 8, chordA, 0.4f, { 0, 8 } },
+                { 8, chordB, 1.0f, { 0, 6, 8, 14 } },
+                { 4, bridge, 0.5f, { 0, 10 } },
+                { 8, chordB, 1.0f, { 0, 6, 8, 14 } },
+                { 1, chordB, 0.03f, {} }, // cola casi en silencio (bug: aplastaba la novedad)
+            };
+            analysis::Options opt;
+            opt.bpm = 110.0;
+            auto song = analysis::analyze (synth::render (parts, 110.0, 44100.0), 44100.0, opt);
+            structure::detectSections (song);
+            const std::vector<int> starts { 0, 4, 12, 20, 28, 36, 40 };
+            expectEquals ((int) song.sections.size(), (int) starts.size());
+            if (song.sections.size() == starts.size())
+            {
+                for (size_t i = 0; i < starts.size(); ++i)
+                    expectEquals (song.sections[i].firstBar, starts[i]);
+                expect (song.sections[0].role == SectionRole::Intro);
+                expect (song.sections[5].role == SectionRole::Bridge);
+                expect (song.sections[2].role == SectionRole::Chorus && song.sections[6].role == SectionRole::Chorus);
+                expect (song.sections[1].role == SectionRole::Verse);
+            }
+        }
+
         beginTest ("Guardar y recuperar el análisis");
         juce::MemoryOutputStream out;
         a.write (out);

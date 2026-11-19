@@ -34,6 +34,8 @@ struct Groove
     float loudness = 0.0f;       // velocity media ponderada por golpes (0..1)
     float density = 0.0f;        // golpes por compás
     bool usesRide = false;
+    float timeKeepersPerBar = 0.0f; // golpes de hi-hat, ride o crash por compás
+    float tomsPerBar = 0.0f;
 };
 
 struct Library
@@ -112,9 +114,18 @@ struct Library
                 vel += h.velocity / 127.0;
                 ++hits;
                 g.usesRide |= (h.piece == kit::Ride || h.piece == kit::RideBell);
+                if (kit::isTimeKeeper (h.piece) || h.piece == kit::Crash)
+                    g.timeKeepersPerBar += 1.0f;
+                if (kit::isTom (h.piece))
+                    g.tomsPerBar += 1.0f;
             }
         g.loudness = hits > 0 ? (float) (vel / (double) hits) : 0.0f;
         g.density = g.bars.empty() ? 0.0f : (float) hits / (float) g.bars.size();
+        if (! g.bars.empty())
+        {
+            g.timeKeepersPerBar /= (float) g.bars.size();
+            g.tomsPerBar /= (float) g.bars.size();
+        }
     }
 };
 } // namespace groove
