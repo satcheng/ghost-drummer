@@ -154,15 +154,27 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
     {
         const auto& s = a.sections[si];
         const float level = sectionLevel (s, p);
-        const auto choice = choices[keyOf (s)];
-        const auto& g = *choice.groove;
         const bool isLast = si + 1 == a.sections.size();
         const bool nextStartsSilent = ! isLast && a.isSilentBar (a.sections[si + 1].firstBar);
+
+        // Cómo toca un batería según lo floja que sea la sección:
+        // - intro muy floja: espera y entra con una anacrusa hacia la sección siguiente
+        // - sección floja (o intro tranquila): versión ligera del groove, solo platos y bombo en 1 y 3;
+        //   en la intro, anticipa el groove de la sección que viene
+        // - resto: el groove completo
+        enum class Mode { Tacet, Light, Full };
+        const bool intro = s.role == SectionRole::Intro;
+        const Mode mode = intro && level < 0.3f ? Mode::Tacet
+                        : (level < 0.3f || (intro && level < 0.45f)) ? Mode::Light
+                        : Mode::Full;
+        const auto& ref = (intro && ! isLast) ? a.sections[si + 1] : s;
+        const auto choice = choices[keyOf (ref)];
+        const auto& g = *choice.groove;
 
         PerformedSection info;
         info.firstBar = p.firstBar + s.firstBar;
         info.numBars = s.numBars;
-        info.grooveName = g.name;
+        info.grooveName = mode == Mode::Tacet ? "espera y entra" : mode == Mode::Light ? g.name + " (ligero)" : g.name;
 
         for (int i = 0; i < s.numBars; ++i)
         {
@@ -173,13 +185,30 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             // Compases consecutivos del groove original, saltando la entrada y los fills que el batería metió
             const auto& steady = g.steadyBars;
             auto hits = g.bars[(size_t) steady[(size_t) ((choice.start + i) % (int) steady.size())]];
+            if (mode == Mode::Tacet)
+                hits.clear();
+            else if (mode == Mode::Light)
+            {
+                hits.erase (std::remove_if (hits.begin(), hits.end(), [] (auto& h)
+                {
+                    const bool kickOnOneOrThree = h.piece == kit::Kick
+                        && (std::abs (h.offset) < stepTicks / 2 || std::abs (h.offset - 2 * ticksPerBeat) < stepTicks / 2);
+                    return ! (kit::isTimeKeeper (h.piece) || kickOnOneOrThree);
+                }), hits.end());
+                for (auto& h : hits)
+                    h.velocity = (uint8_t) juce::jmax (1, h.velocity * 3 / 4);
+            }
 
             // Fill en el último compás: más largo cuanto más intensa la sección o más sube la siguiente
             const bool fillBar = s.fill && i == s.numBars - 1 && ! isLast && ! nextStartsSilent;
             if (fillBar)
             {
                 const float rise = a.sections[si + 1].energy - s.energy;
-                const int fillBeats = (level > 0.75f || rise > 0.25f) ? 4 : level > 0.35f ? 2 : 1;
+                int fillBeats = (level > 0.75f || rise > 0.4f) ? 4 : (level > 0.35f || rise > 0.25f) ? 2 : 1;
+                if (mode == Mode::Tacet)
+                    fillBeats = 1;            // anacrusa
+                else if (mode == Mode::Light)
+                    fillBeats = juce::jmin (fillBeats, 2);
                 const int from = (4 - fillBeats) * ticksPerBeat - stepTicks / 4;
                 juce::Random rng ((juce::int64) p.seed * 104729 + (juce::int64) si);
                 if (const auto* f = chooseFill (fills, level, from, rng))
@@ -203,8 +232,8 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                 info.hasCrash = true;
             }
 
-            // El bombo sigue los acentos de la toma (no en el fill ni encima de la caja)
-            if (! fillBar && p.followAccents > 0.0f)
+            // El bombo sigue los acentos de la toma (no en el fill, ni encima de la caja, ni en secciones ligeras)
+            if (! fillBar && mode == Mode::Full && p.followAccents > 0.0f)
             {
                 float barMean = 0.0f;
                 std::vector<float> acc ((size_t) steps);

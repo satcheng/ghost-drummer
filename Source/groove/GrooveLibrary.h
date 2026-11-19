@@ -148,7 +148,10 @@ struct Library
             if (snareNear (1) && snareNear (3))
                 ++backbeatBars;
             const bool toms = std::any_of (bar.begin(), bar.end(), [] (auto& h) { return kit::isTom (h.piece); });
-            if (b > 0 && ! toms && (float) bar.size() <= median * 1.4f + 1.0f && bar.size() >= 3)
+            // Platos regulares: si el groove marca el tiempo con platos, el compás también (sin huecos raros)
+            const auto keepers = std::count_if (bar.begin(), bar.end(), [] (auto& h) { return kit::isTimeKeeper (h.piece) || h.piece == kit::Crash; });
+            const bool steadyTime = g.timeKeepersPerBar < 4.0f || keepers >= 4;
+            if (b > 0 && ! toms && steadyTime && (float) bar.size() <= median * 1.4f + 1.0f && bar.size() >= 3)
                 g.steadyBars.push_back (b);
         }
         g.backbeat = g.bars.empty() ? 0.0f : (float) backbeatBars / (float) g.bars.size();
