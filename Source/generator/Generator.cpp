@@ -109,6 +109,66 @@ std::vector<groove::Hit> makeFill (int beats, int subdivision, float level, bool
     return hits;
 }
 
+// El 4/4 de manual: plato en corcheas, bombo en 1 y 3, caja en 2 y 4. Las secciones fuertes
+// van al ride y añaden bombo en el «3 y». Cada compás lleva su pequeño microtiming.
+std::vector<groove::Hit> basicBar (float level, float complexity, bool triplet, juce::Random& rng)
+{
+    const int off8 = triplet ? ticksPerBeat * 2 / 3 : ticksPerBeat / 2; // shuffle: corchea de tresillo
+    const bool ride = level >= 0.7f;
+    const int keeper = ride ? kit::Ride : kit::HatClosed;
+    std::vector<groove::Hit> h;
+    auto add = [&] (int tick, int piece, int vel)
+    {
+        h.push_back ({ (int16_t) (tick + rng.nextInt ({ -5, 6 })), (uint8_t) piece, (uint8_t) vel });
+    };
+    for (int b = 0; b < 4; ++b)
+    {
+        add (b * ticksPerBeat, keeper, ride ? 88 : 92);
+        add (b * ticksPerBeat + off8, keeper, ride ? 72 : 66);
+    }
+    add (0, kit::Kick, 110);
+    add (2 * ticksPerBeat, kit::Kick, 104);
+    if (level >= 0.6f && complexity >= 0.35f)
+        add (2 * ticksPerBeat + off8, kit::Kick, 92);
+    add (ticksPerBeat, kit::Snare, 112);
+    add (3 * ticksPerBeat, kit::Snare, 114);
+    return h;
+}
+
+// Semicorcheas donde la toma acentúa los graves en toda la sección (no en un compás suelto):
+// el bombo las incorpora a su patrón. Las más claras primero.
+std::vector<int> sectionKickAccents (const SongAnalysis& a, const Section& s, float follow)
+{
+    const int steps = a.stepsPerBar();
+    std::vector<float> mean ((size_t) steps, 0.0f);
+    int bars = 0;
+    for (int b = s.firstBar; b < s.firstBar + s.numBars - 1; ++b) // el último compás suele llevar el fill
+    {
+        if (a.isSilentBar (b))
+            continue;
+        ++bars;
+        for (int k = 0; k < steps; ++k)
+            mean[(size_t) k] += a.stepLow[(size_t) (b * steps + k)];
+    }
+    const int maxAdded = follow < 0.3f ? 0 : follow < 0.8f ? 1 : 2;
+    if (bars < 2 || maxAdded == 0)
+        return {};
+    float avg = 0.0f;
+    for (auto& m : mean)
+        avg += (m /= (float) bars) / (float) steps;
+
+    const float threshold = juce::jmax (0.65f + 0.3f * (1.0f - follow), 1.6f * avg);
+    const int stride = follow > 0.8f ? 1 : 2;
+    std::vector<int> out;
+    for (int k = 0; k < steps; k += stride)
+        if (mean[(size_t) k] >= threshold)
+            out.push_back (k);
+    std::sort (out.begin(), out.end(), [&] (int x, int y) { return mean[(size_t) x] > mean[(size_t) y]; });
+    if ((int) out.size() > maxAdded)
+        out.resize ((size_t) maxAdded);
+    return out;
+}
+
 bool hasPieceNear (const std::vector<groove::Hit>& bar, int tick, int tolerance, std::initializer_list<int> pieces)
 {
     return std::any_of (bar.begin(), bar.end(), [&] (auto& h)
@@ -149,6 +209,8 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
     const double feelBeats = (a.timingOffsetMs + p.feelMs) / 1000.0 * beatsPerSecond;
     const bool tripletGrid = p.style == groove::Shuffle;
     const bool backbeatStyle = p.style == groove::Rock || p.style == groove::Pop || p.style == groove::HipHop || p.style == groove::Shuffle;
+    // Con complejidad baja o media, el patrón de manual; con mucha (o en funk y latino), grooves del dataset
+    const bool basic = backbeatStyle && p.complexity < 0.7f;
 
     // Un groove (y compás de arranque) por tipo de sección, elegido con su nivel medio
     struct Choice { const groove::Groove* groove; int start; };
@@ -198,15 +260,26 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         info.numBars = s.numBars;
         info.grooveName = mode == Mode::Tacet ? "espera y entra" : mode == Mode::Light ? g.name + " (ligero)" : g.name;
 
+        const auto followSteps = sectionKickAccents (a, s, p.followAccents);
+
         for (int i = 0; i < s.numBars; ++i)
         {
             const int bar = s.firstBar + i;
             if (a.isSilentBar (bar))
                 continue;
 
-            // Compases consecutivos del groove original, saltando la entrada y los fills que el batería metió
-            const auto& steady = g.steadyBars;
-            auto hits = g.bars[(size_t) steady[(size_t) ((choice.start + i) % (int) steady.size())]];
+            // Un batería mantiene su patrón: el de manual, o dos compases del groove en bucle
+            std::vector<groove::Hit> hits;
+            if (basic)
+            {
+                juce::Random barRng ((juce::int64) p.seed * 15485863 + bar);
+                hits = basicBar (level, p.complexity, tripletGrid, barRng);
+            }
+            else
+            {
+                const auto& steady = g.steadyBars;
+                hits = g.bars[(size_t) steady[(size_t) ((choice.start + i % 2) % (int) steady.size())]];
+            }
             if (mode == Mode::Tacet)
             {
                 hits.clear();
@@ -257,6 +330,29 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                 }
             }
 
+            // Adorno cada 4 compases, siempre el mismo en la sección: charles abierto en el «4 y»,
+            // bombo que anticipa el 1 o nota fantasma de caja
+            if (basic && mode != Mode::Tacet && i % 4 == 3 && ! fillBar)
+            {
+                const int off8 = tripletGrid ? ticksPerBeat * 2 / 3 : ticksPerBeat / 2;
+                const int tick = 3 * ticksPerBeat + off8;
+                juce::Random orn ((juce::int64) p.seed * 31 + keyOf (s));
+                int kind = orn.nextInt (3);
+                const bool hat = std::any_of (hits.begin(), hits.end(), [] (auto& h) { return h.piece == kit::HatClosed; });
+                if (kind == 0 && ! hat)
+                    kind = 1;
+                if (kind == 0)
+                {
+                    for (auto& h : hits)
+                        if (h.piece == kit::HatClosed && std::abs (h.offset - tick) < stepTicks)
+                            h.piece = kit::HatOpen, h.velocity = 84;
+                }
+                else if (kind == 1 && mode == Mode::Full)
+                    hits.push_back ({ (int16_t) tick, kit::Kick, 92 });
+                else if (mode == Mode::Full)
+                    hits.push_back ({ (int16_t) (3 * ticksPerBeat + (tripletGrid ? ticksPerBeat * 5 / 6 : 3 * stepTicks)), kit::Snare, 50 });
+            }
+
             // Crash al entrar: sustituye al hi-hat/ride del primer tiempo y lleva bombo
             if (i == 0 && s.crash)
             {
@@ -272,33 +368,15 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             if (backbeatStyle && mode == Mode::Full && ! hasPieceNear (hits, 0, stepTicks / 2, { kit::Kick }))
                 hits.push_back ({ 0, kit::Kick, 100 });
 
-            // El bombo sigue los acentos de la toma (no en el fill, ni encima de la caja, ni en secciones ligeras)
-            if (! fillBar && mode == Mode::Full && p.followAccents > 0.0f)
-            {
-                float barMean = 0.0f;
-                std::vector<float> acc ((size_t) steps);
-                for (int k = 0; k < steps; ++k)
-                {
-                    const auto gs = (size_t) (bar * steps + k);
-                    acc[(size_t) k] = a.stepLow[gs]; // el bombo sigue a los graves (bajo, bombo de la toma)
-                    barMean += acc[(size_t) k] / (float) steps;
-                }
-                // Solo los acentos claros, en corcheas (semicorcheas si se pide mucho), sin pegarse a otro golpe
-                const float threshold = juce::jmax (0.65f + 0.3f * (1.0f - p.followAccents), 2.5f * barMean);
-                int added = 0;
-                const int maxAdded = p.followAccents < 0.3f ? 0 : p.followAccents < 0.8f ? 1 : 2;
-                const int stride = p.followAccents > 0.8f ? 1 : 2;
-                for (int k = 0; k < steps && added < maxAdded; k += stride)
+            // El bombo sigue los acentos que se repiten en la sección (no en el fill, ni encima de la caja)
+            if (! fillBar && mode == Mode::Full)
+                for (int k : followSteps)
                 {
                     const int tick = k * stepTicks;
-                    if (acc[(size_t) k] < threshold
-                        || hasPieceNear (hits, tick, stepTicks * 3 / 2, { kit::Kick })
-                        || hasPieceNear (hits, tick, stepTicks / 2, { kit::Snare, kit::SideStick }))
-                        continue;
-                    hits.push_back ({ (int16_t) tick, kit::Kick, (uint8_t) (70 + 40 * acc[(size_t) k]) });
-                    ++added;
+                    if (! hasPieceNear (hits, tick, stepTicks * 3 / 2, { kit::Kick })
+                        && ! hasPieceNear (hits, tick, stepTicks / 2, { kit::Snare, kit::SideStick }))
+                        hits.push_back ({ (int16_t) tick, kit::Kick, 96 });
                 }
-            }
 
             // Dinámica: compases más fuertes que la media de la sección suenan más
             const float barGain = juce::jlimit (0.5f, 1.2f, 0.6f + 0.6f * level + 0.25f * (a.barEnergy[(size_t) bar] - s.energy));

@@ -4,9 +4,11 @@
 #include "groove/GrooveLibrary.h"
 
 // Genera la interpretación completa a partir del análisis:
-// - Un groove real del dataset por tipo de sección (las repeticiones suenan igual),
-//   elegido por estilo, intensidad (energía de la sección) y complejidad.
-// - Bombo añadido en los acentos graves de la toma.
+// - Rock, pop, hip-hop y shuffle con complejidad < 0.7: un 4/4 de manual que se mantiene en
+//   toda la sección, con un adorno fijo cada 4 compases.
+// - Resto: un groove real del dataset por tipo de sección (dos compases en bucle), elegido
+//   por estilo, intensidad (energía de la sección) y complejidad.
+// - Bombo añadido en los acentos graves que se repiten en la sección.
 // - Crash al entrar en sección y fill en el último compás, según cada sección.
 // - Humanize (microtiming original del batería, escalado) y feel (delante/detrás).
 // Determinista: misma entrada y misma semilla, misma interpretación.

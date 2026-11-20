@@ -1,6 +1,7 @@
 #include "generator/Generator.h"
 #include "export/MidiExport.h"
 #include "core/Kit.h"
+#include <set>
 
 namespace
 {
@@ -33,6 +34,17 @@ SongAnalysis makeAnalysis()
     Section chorus { 8, 8, 1, SectionRole::Chorus, 0.9f, false, true, 0.0f };
     a.sections = { verse, chorus };
     return a;
+}
+
+// Qué se toca en un compás: (pieza, semicorchea), sin volumen ni microtiming
+std::set<std::pair<int, int>> barPattern (const Performance& p, int bar)
+{
+    std::set<std::pair<int, int>> out;
+    const double from = bar * 4.0;
+    for (auto& h : p.hits)
+        if (h.beat >= from - 0.1 && h.beat < from + 3.9)
+            out.insert ({ h.piece, (int) std::lround ((h.beat - from) * 4.0) });
+    return out;
 }
 
 bool hasHit (const Performance& p, int piece, double beat, double tolerance)
@@ -155,6 +167,30 @@ public:
                     expect (hasHit (perf, kit::Kick, (ps.firstBar + bar) * 4.0, 0.05),
                             juce::String (groove::styleNames[(size_t) style]) + " semilla " + juce::String (seed) + " compás " + juce::String (bar + 1));
             }
+
+        beginTest ("Patrón básico: el mismo en toda la sección, con un adorno cada 4 compases");
+        {
+            const int b0 = p.firstBar;
+            const auto base = barPattern (p1, b0);
+            for (int bar : { 1, 2, 4, 5, 6 })
+                expect (barPattern (p1, b0 + bar) == base, "compás " + juce::String (bar + 1));
+            expect (barPattern (p1, b0 + 3) != base, "adorno en el compás 4");
+            expect (base.count ({ kit::Snare, 4 }) == 1 && base.count ({ kit::Snare, 12 }) == 1);
+            expect (base.count ({ kit::Kick, 0 }) == 1 && base.count ({ kit::Kick, 8 }) == 1);
+            const auto chorus = barPattern (p1, b0 + 9);
+            for (int bar : { 10, 13, 14 })
+                expect (barPattern (p1, b0 + bar) == chorus, "estribillo, compás " + juce::String (bar + 1));
+        }
+
+        beginTest ("Grooves del dataset: dos compases en bucle");
+        {
+            auto pc = p;
+            pc.complexity = 0.9f;
+            auto perf = generator::generate (a, lib, pc);
+            const int b0 = p.firstBar;
+            expect (barPattern (perf, b0) == barPattern (perf, b0 + 2));
+            expect (barPattern (perf, b0 + 1) == barPattern (perf, b0 + 5));
+        }
 
         beginTest ("Exportar MIDI");
         auto midi = midiexport::toMidiFile (p1);
