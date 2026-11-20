@@ -101,7 +101,8 @@ target_sources(Tests PRIVATE
     Tests/TestMain.cpp
     Tests/AnalysisTests.cpp
     Tests/GeneratorTests.cpp
-    Tests/LicenseTests.cpp)
+    Tests/LicenseTests.cpp
+    Tests/SamplerTests.cpp)
 target_include_directories(Tests PRIVATE Source Tests)
 target_compile_definitions(Tests PRIVATE
     JUCE_WEB_BROWSER=0

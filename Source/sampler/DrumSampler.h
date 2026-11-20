@@ -8,8 +8,8 @@
 class DrumSampler
 {
 public:
-    // Busca cada sample por nombre ("kick_v1_rr1.flac") y lo carga.
-    // Devuelve los que faltan.
+    // Busca cada sample por nombre ("kick_v1_rr1.flac") y lo carga. Cada pieza tiene las capas
+    // y round robins que encuentre (v1, v2... hasta que falte uno). Devuelve las piezas sin samples.
     using SampleSource = std::function<std::unique_ptr<juce::InputStream> (const juce::String& fileName)>;
 
     juce::StringArray loadKit (const SampleSource& source)
@@ -18,27 +18,40 @@ public:
         juce::StringArray missing;
 
         for (int p = 0; p < kit::NumPieces; ++p)
-            for (int l = 0; l < kit::numLayers; ++l)
-                for (int rr = 0; rr < kit::numRoundRobins; ++rr)
+        {
+            layerCount[(size_t) p] = 0;
+            for (int l = 0; l < kit::maxLayers; ++l)
+            {
+                int found = 0;
+                for (int rr = 0; rr < kit::maxRoundRobins; ++rr)
                 {
+                    auto& s = samples[(size_t) p][(size_t) l][(size_t) rr];
+                    s.data.clear();
                     auto name = juce::String (kit::pieces[(size_t) p].id) + "_v" + juce::String (l + 1)
                                 + "_rr" + juce::String (rr + 1) + ".flac";
-                    auto& s = samples[(size_t) p][(size_t) l][(size_t) rr];
-                    s.buffer.setSize (0, 0);
-
                     auto stream = source (name);
                     std::unique_ptr<juce::AudioFormatReader> reader (
                         stream != nullptr ? flac.createReaderFor (stream.release(), true) : nullptr);
                     if (reader == nullptr)
-                    {
-                        missing.add (name);
-                        continue;
-                    }
-
-                    s.buffer.setSize (2, (int) reader->lengthInSamples);
-                    reader->read (&s.buffer, 0, s.buffer.getNumSamples(), 0, true, true);
+                        break;
+                    // En memoria a 16 bits estéreo intercalado (su resolución original): la mitad que en float
+                    juce::AudioBuffer<float> tmp (2, (int) reader->lengthInSamples);
+                    reader->read (&tmp, 0, tmp.getNumSamples(), 0, true, true);
+                    s.data.resize ((size_t) tmp.getNumSamples() * 2);
+                    for (int i = 0; i < tmp.getNumSamples(); ++i)
+                        for (int ch = 0; ch < 2; ++ch)
+                            s.data[(size_t) (2 * i + ch)] = (int16_t) juce::jlimit (-32767, 32767, juce::roundToInt (tmp.getSample (ch, i) * 32767.0f));
                     s.rate = reader->sampleRate;
+                    ++found;
                 }
+                rrCount[(size_t) p][(size_t) l] = found;
+                if (found == 0)
+                    break;
+                layerCount[(size_t) p] = l + 1;
+            }
+            if (layerCount[(size_t) p] == 0)
+                missing.add (kit::pieces[(size_t) p].id);
+        }
         return missing;
     }
 
@@ -60,11 +73,20 @@ public:
             return;
 
         velocity = juce::jlimit (0.0f, 1.0f, velocity);
-        const int layer = juce::jmin (kit::numLayers - 1, (int) (velocity * kit::numLayers));
-        auto& rrCounter = nextRoundRobin[(size_t) piece];
-        const auto& s = samples[(size_t) piece][(size_t) layer][(size_t) rrCounter];
-        rrCounter = (rrCounter + 1) % kit::numRoundRobins;
-        if (s.buffer.getNumSamples() < 2)
+        const int layers = layerCount[(size_t) piece];
+        if (layers == 0)
+            return;
+        const int layer = juce::jmin (layers - 1, (int) (velocity * (float) layers));
+
+        // Round robin al azar, sin repetir el último golpe de esa capa (evita el efecto metralleta)
+        const int numRR = rrCount[(size_t) piece][(size_t) layer];
+        auto& last = lastRoundRobin[(size_t) piece][(size_t) layer];
+        int rr = numRR > 1 ? rng.nextInt (numRR - 1) : 0;
+        if (numRR > 1 && rr >= last)
+            ++rr;
+        last = rr;
+        const auto& s = samples[(size_t) piece][(size_t) layer][(size_t) rr];
+        if (s.numFrames() < 2)
             return;
 
         // Choke: el hi-hat cerrado o pisado corta el abierto
@@ -87,8 +109,10 @@ public:
             startFade (*oldestSame, 0.015);
 
         // Dentro de la capa, la velocity ajusta el volumen de forma continua
-        const float layerPos = velocity * kit::numLayers - (float) layer;    // 0..1 dentro de la capa
-        const float gain = (0.55f + 0.45f * layerPos) * pieceGain[(size_t) piece];
+        // Con muchas capas, cada una cubre poco margen de volumen
+        const float layerPos = velocity * (float) layers - (float) layer;    // 0..1 dentro de la capa
+        const float span = juce::jmin (0.45f, 1.8f / (float) layers);
+        const float gain = (1.0f - span + span * layerPos) * pieceGain[(size_t) piece];
 
         auto& v = findVoice();
         v.active   = true;
@@ -114,9 +138,9 @@ public:
             if (! v.active)
                 continue;
 
-            const auto& buf = v.sample->buffer;
-            const int len = buf.getNumSamples();
-            const float* src[2] = { buf.getReadPointer (0), buf.getReadPointer (1) };
+            const int16_t* x = v.sample->data.data();
+            const int len = v.sample->numFrames();
+            constexpr float scale = 1.0f / 32767.0f;
 
             for (int s = 0; s < num; ++s)
             {
@@ -128,11 +152,12 @@ public:
                 }
 
                 const float frac = (float) (v.pos - (double) i0);
-                const float g = v.gain * v.fade;
+                const float g = v.gain * v.fade * scale;
                 for (int ch = 0; ch < outCh; ++ch)
                 {
-                    const float* x = src[juce::jmin (ch, 1)];
-                    out.addSample (ch, start + s, (x[i0] + frac * (x[i0 + 1] - x[i0])) * g);
+                    const int c = juce::jmin (ch, 1);
+                    const float a = x[2 * i0 + c], b = x[2 * (i0 + 1) + c];
+                    out.addSample (ch, start + s, (a + frac * (b - a)) * g);
                 }
 
                 v.pos += v.step;
@@ -151,8 +176,9 @@ public:
 private:
     struct Sample
     {
-        juce::AudioBuffer<float> buffer;
+        std::vector<int16_t> data; // estéreo intercalado
         double rate = 44100.0;
+        int numFrames() const { return (int) data.size() / 2; }
     };
 
     struct Voice
@@ -183,8 +209,10 @@ private:
         return *oldest; // robo de voz: la más antigua
     }
 
-    std::array<std::array<std::array<Sample, kit::numRoundRobins>, kit::numLayers>, kit::NumPieces> samples;
-    std::array<int, kit::NumPieces> nextRoundRobin {};
+    std::array<std::array<std::array<Sample, kit::maxRoundRobins>, kit::maxLayers>, kit::NumPieces> samples;
+    std::array<int, kit::NumPieces> layerCount {};
+    std::array<std::array<int, kit::maxLayers>, kit::NumPieces> rrCount {}, lastRoundRobin {};
+    juce::Random rng { 1234 };
     std::array<float, kit::NumPieces> pieceGain { 1.0f, 1.0f, 0.7f, 0.42f, 0.4f, 0.45f, 0.8f, 0.8f, 0.85f, 0.5f, 0.45f, 0.45f };
     std::array<Voice, 64> voices;
     double hostSampleRate = 44100.0;

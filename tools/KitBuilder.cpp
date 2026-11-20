@@ -1,5 +1,6 @@
 // Convierte los samples multimicro de Big Rusty Drums (Karoryfer, CC0) en el
-// kit que lleva el plugin: un FLAC estéreo por pieza, capa y round robin.
+// kit que lleva el plugin: un FLAC estéreo por pieza, capa y round robin
+// (hasta kit::maxLayers capas repartidas por la dinámica y kit::maxRoundRobins golpes por capa).
 //
 // Uso: KitBuilder <carpeta descargada por fetch_kit.sh> <carpeta de salida>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -129,28 +130,43 @@ int main (int argc, char* argv[])
     fm.registerBasicFormats();
     juce::FlacAudioFormat flac;
 
+    // Sin restos de un kit anterior con otras capas
+    for (auto& f : outDir.findChildFiles (juce::File::findFiles, false, "*.flac"))
+        f.deleteFile();
+
     for (auto& [piece, src] : sources)
     {
         const auto& info = kit::pieces[(size_t) piece];
         auto articulation = srcRoot.getChildFile (src.dir);
-        auto layers = findLayers (articulation.getChildFile (src.mics[0].dir));
-        if ((int) layers.size() != kit::numLayers)
+        auto found = findLayers (articulation.getChildFile (src.mics[0].dir));
+        if (found.empty())
         {
-            std::cerr << info.id << ": se esperaban " << kit::numLayers << " capas y hay " << layers.size() << "\n";
+            std::cerr << info.id << ": no hay capas en " << articulation.getFullPathName() << "\n";
             return 1;
         }
+        // Hasta maxLayers capas repartidas entre la más floja y la más fuerte
+        std::vector<int> layers;
+        const int k = juce::jmin ((int) found.size(), kit::maxLayers);
+        for (int i = 0; i < k; ++i)
+            layers.push_back (found[(size_t) (k == 1 ? found.size() - 1 : (size_t) std::lround (i * (found.size() - 1) / (double) (k - 1)))]);
+
+        // Round robins: los que haya en todas las capas elegidas (hasta maxRoundRobins)
+        int numRR = kit::maxRoundRobins;
+        for (auto l : layers)
+            numRR = juce::jmin (numRR, articulation.getChildFile (src.mics[0].dir)
+                                           .findChildFiles (juce::File::findFiles, false, "*_vl" + juce::String (l) + "_rr*.flac").size());
 
         // Mezcla todas las capas y normaliza la pieza entera (respeta la diferencia entre capas)
         std::vector<juce::AudioBuffer<float>> hits;
         double rate = 44100.0;
         float piecePeak = 0.0f;
-        for (int l = 0; l < kit::numLayers; ++l)
-            for (int rr = 1; rr <= kit::numRoundRobins; ++rr)
+        for (auto l : layers)
+            for (int rr = 1; rr <= numRR; ++rr)
             {
-                auto b = mixHit (fm, articulation, src, layers[(size_t) l], rr, rate);
+                auto b = mixHit (fm, articulation, src, l, rr, rate);
                 if (b.getNumSamples() == 0)
                 {
-                    std::cerr << info.id << ": falta la capa " << layers[(size_t) l] << " rr" << rr << "\n";
+                    std::cerr << info.id << ": falta la capa " << l << " rr" << rr << "\n";
                     return 1;
                 }
                 trim (b, rate, info.maxSeconds);
@@ -160,8 +176,8 @@ int main (int argc, char* argv[])
 
         const float gain = 0.89f / piecePeak; // -1 dBFS en el golpe más fuerte
         int i = 0;
-        for (int l = 0; l < kit::numLayers; ++l)
-            for (int rr = 1; rr <= kit::numRoundRobins; ++rr, ++i)
+        for (int l = 0; l < (int) layers.size(); ++l)
+            for (int rr = 1; rr <= numRR; ++rr, ++i)
             {
                 auto& b = hits[(size_t) i];
                 b.applyGain (gain);
@@ -178,7 +194,7 @@ int main (int argc, char* argv[])
                 w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
             }
 
-        std::cout << info.id << ": capas";
+        std::cout << info.id << ": " << numRR << " rr, capas";
         for (auto v : layers)
             std::cout << " " << v;
         std::cout << "\n";

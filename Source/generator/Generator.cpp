@@ -110,28 +110,34 @@ std::vector<groove::Hit> makeFill (int beats, int subdivision, float level, bool
 }
 
 // El 4/4 de manual: plato en corcheas, bombo en 1 y 3, caja en 2 y 4. Las secciones fuertes
-// van al ride y añaden bombo en el «3 y». Cada compás lleva su pequeño microtiming.
-std::vector<groove::Hit> basicBar (float level, float complexity, bool triplet, juce::Random& rng)
+// van al ride y añaden bombo en el «3 y».
+// Dinámica de batería con oficio: el plato marca la negra y deja el contratiempo más flojo
+// (con más capas de sample, también cambia el timbre), el 1 se marca un poco, la caja y el
+// bombo son constantes y la fuerza sube y baja despacio a lo largo de la frase (no al azar).
+std::vector<groove::Hit> basicBar (float level, float complexity, bool triplet, int bar, juce::Random& rng)
 {
     const int off8 = triplet ? ticksPerBeat * 2 / 3 : ticksPerBeat / 2; // shuffle: corchea de tresillo
     const bool ride = level >= 0.7f;
     const int keeper = ride ? kit::Ride : kit::HatClosed;
+    const float phrase = 5.0f * std::sin ((float) bar * 0.8f) + 3.0f * std::sin ((float) bar * 0.31f + 1.0f);
     std::vector<groove::Hit> h;
-    auto add = [&] (int tick, int piece, int vel)
+    auto add = [&] (int tick, int piece, float vel)
     {
-        h.push_back ({ (int16_t) (tick + rng.nextInt ({ -5, 6 })), (uint8_t) piece, (uint8_t) vel });
+        const float v = vel + (float) rng.nextInt ({ -3, 4 });
+        h.push_back ({ (int16_t) (tick + rng.nextInt ({ -4, 5 })), (uint8_t) piece, (uint8_t) juce::jlimit (1, 127, juce::roundToInt (v)) });
     };
     for (int b = 0; b < 4; ++b)
     {
-        add (b * ticksPerBeat, keeper, ride ? 88 : 92);
-        add (b * ticksPerBeat + off8, keeper, ride ? 72 : 66);
+        const float accent = (b == 0 ? 8.0f : 0.0f) + phrase;
+        add (b * ticksPerBeat, keeper, (ride ? 92.0f : 98.0f) + accent);
+        add (b * ticksPerBeat + off8, keeper, (ride ? 66.0f : 60.0f) + 0.5f * phrase);
     }
-    add (0, kit::Kick, 110);
+    add (0, kit::Kick, 112);
     add (2 * ticksPerBeat, kit::Kick, 104);
     if (level >= 0.6f && complexity >= 0.35f)
-        add (2 * ticksPerBeat + off8, kit::Kick, 92);
-    add (ticksPerBeat, kit::Snare, 112);
-    add (3 * ticksPerBeat, kit::Snare, 114);
+        add (2 * ticksPerBeat + off8, kit::Kick, 90);
+    add (ticksPerBeat, kit::Snare, 110 + 0.4f * phrase);
+    add (3 * ticksPerBeat, kit::Snare, 114 + 0.4f * phrase);
     return h;
 }
 
@@ -273,7 +279,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             if (basic)
             {
                 juce::Random barRng ((juce::int64) p.seed * 15485863 + bar);
-                hits = basicBar (level, p.complexity, tripletGrid, barRng);
+                hits = basicBar (level, p.complexity, tripletGrid, bar, barRng);
             }
             else
             {

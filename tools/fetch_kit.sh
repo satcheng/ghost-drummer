@@ -1,6 +1,6 @@
 #!/bin/bash
 # Descarga del kit Big Rusty Drums (Karoryfer, CC0) solo las articulaciones que usa el plugin:
-# 4 capas de velocity repartidas y 2 round robins por capa, todos los micros de cada pieza.
+# hasta 8 capas de velocity repartidas y todos los round robins (hasta 4), todos los micros de cada pieza.
 set -euo pipefail
 DEST="${1:-tools/data/brd}"
 BASE="https://raw.githubusercontent.com/sfzinstruments/karoryfer.big-rusty-drums/main"
@@ -14,10 +14,10 @@ PATHS=$(grep '"path": "Samples/' "$DEST/tree.json" | sed 's/.*"path": "//; s/",/
 for d in $DIRS; do
   files=$(echo "$PATHS" | grep "^Samples/$d/[^/]*/[^/]*\.flac$" || true)
   n=$(echo "$files" | grep -oE '_vl[0-9]+_' | sort -u | wc -l | tr -d ' ')
-  # capas elegidas: 4 repartidas entre 1 y n
-  layers=$(awk -v n="$n" 'BEGIN{ k=(n<4)?n:4; for(i=0;i<k;i++){ v=(k==1)?n:int(1+i*(n-1)/(k-1)+0.5); printf "%d ", v } }')
+  # capas elegidas: hasta 8 repartidas entre 1 y n
+  layers=$(awk -v n="$n" 'BEGIN{ k=(n<8)?n:8; for(i=0;i<k;i++){ v=(k==1)?n:int(1+i*(n-1)/(k-1)+0.5); printf "%d ", v } }')
   for l in $layers; do
-    for f in $(echo "$files" | grep -E "_vl${l}_rr[12]\.flac$"); do
+    for f in $(echo "$files" | grep -E "_vl${l}_rr[1-4]\.flac$"); do
       out="$DEST/$f"
       [ -f "$out" ] && continue
       mkdir -p "$(dirname "$out")"
