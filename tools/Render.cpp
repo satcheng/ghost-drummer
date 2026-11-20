@@ -11,6 +11,8 @@
 #include "export/MidiExport.h"
 #include "analysis/Structure.h"
 #include "ui/AgentPanel.h"
+#include "mix/DrumBus.h"
+#include "ui/SongView.h"
 
 namespace
 {
@@ -33,6 +35,57 @@ struct FakePlayHead : juce::AudioPlayHead
 void pump (int ms)
 {
     juce::MessageManager::getInstance()->runDispatchLoopUntil (ms);
+}
+
+// Coste del audio como lo ve el medidor de Ableton: por cada tamaño de buffer, la media y el
+// peor bloque respecto al tiempo que dura el bloque (si un bloque tarda más, se oye un corte)
+void benchAudio (DrummerProcessor& proc, FakePlayHead& head, double bpm, double seconds)
+{
+    const double rate = 48000.0;
+    std::cout << "  audio a 48 kHz (sonando | parado), media y peor bloque en % del tiempo del bloque:\n";
+    for (int block : { 64, 128, 256, 512 })
+    {
+        proc.prepareToPlay (rate, block);
+        pump (300); // la sala carga su respuesta en segundo plano
+        juce::AudioBuffer<float> buf (2, block);
+        juce::MidiBuffer midi;
+        const double budgetMs = 1000.0 * block / rate;
+        for (bool playing : { true, false })
+        {
+            head.playing = playing;
+            head.ppq = 0.0;
+            double total = 0.0, worst = 0.0;
+            const int blocks = (int) (seconds * rate / block);
+            for (int i = 0; i < blocks; ++i)
+            {
+                head.ppq = i * block / rate * bpm / 60.0;
+                midi.clear();
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                proc.processBlock (buf, midi);
+                const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+                total += ms;
+                if (i > 10) // los primeros bloques calientan cachés
+                    worst = juce::jmax (worst, ms);
+            }
+            std::cout << (playing ? "    buffer " + juce::String (block).paddedLeft (' ', 3) + ": " : " | ")
+                      << juce::String (100.0 * total / (blocks * budgetMs), 2) << " % media, "
+                      << juce::String (100.0 * worst / budgetMs, 1) << " % peor";
+        }
+        std::cout << "\n";
+    }
+}
+
+// La vista de la canción dentro del editor
+juce::Component* findSongView (juce::Component& c)
+{
+    for (auto* child : c.getChildren())
+    {
+        if (dynamic_cast<SongView*> (child) != nullptr)
+            return child;
+        if (auto* found = findSongView (*child))
+            return found;
+    }
+    return nullptr;
 }
 
 bool writeWav (const juce::File& f, const juce::AudioBuffer<float>& b, double rate)
@@ -172,6 +225,50 @@ int main (int argc, char* argv[])
                 panel->toFront (false);
             }
     pump (200);
+    if (std::getenv ("DG_BENCH") != nullptr) // coste de la interfaz mientras suena (pantalla Retina, x2)
+    {
+        auto* songView = findSongView (*editor);
+        const int frames = 30;
+        double full = 0.0, real = 0.0;
+        for (int i = 0; i < frames; ++i)
+        {
+            const auto before = editor->getLocalArea (songView, songView->getLocalBounds());
+            head.ppq += 0.1;
+            proc->processBlock (b, midi);
+            pump (40); // el temporizador del editor mueve el cursor
+
+            juce::Image frame (juce::Image::ARGB, editor->getWidth() * 2, editor->getHeight() * 2, true);
+            {
+                juce::Graphics g (frame);
+                g.addTransform (juce::AffineTransform::scale (2.0f));
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                editor->paintEntireComponent (g, true);
+                full += juce::Time::getMillisecondCounterHiRes() - t0;
+            }
+            {
+                // Lo que macOS repinta de verdad: solo las zonas marcadas como cambiadas (el cursor)
+                juce::RectangleList<int> dirty;
+                const float bar = (float) (head.ppq / 4.0);
+                const auto& a = proc->getAnalysis();
+                const int lanesLeft = before.getX() + SongView::labelWidth + 12;
+                const int lanesWidth = before.getWidth() - SongView::labelWidth - 12;
+                const int xNow = lanesLeft + juce::roundToInt (lanesWidth * bar / juce::jmax (1, a.numBars));
+                const int xPrev = lanesLeft + juce::roundToInt (lanesWidth * (bar - 0.025f) / juce::jmax (1, a.numBars));
+                dirty.add ({ xPrev - 3, before.getY(), 6, before.getHeight() });
+                dirty.add ({ xNow - 3, before.getY(), 6, before.getHeight() });
+                juce::Graphics g (frame);
+                g.addTransform (juce::AffineTransform::scale (2.0f));
+                g.reduceClipRegion (dirty);
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                editor->paintEntireComponent (g, true);
+                real += juce::Time::getMillisecondCounterHiRes() - t0;
+            }
+        }
+        std::cout << "  interfaz: " << juce::String (full / frames, 2) << " ms por fotograma completo, "
+                  << juce::String (real / frames, 2) << " ms por fotograma real (solo el cursor), a 30 fps\n";
+
+        benchAudio (*proc, head, bpm, 20.0);
+    }
     auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
     auto png = outDir.getChildFile ("panel.png");
     png.deleteFile();
