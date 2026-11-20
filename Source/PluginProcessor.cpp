@@ -166,14 +166,7 @@ void DrummerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     currentSampleRate = sampleRate;
     sampler.prepare (sampleRate);
 
-    const juce::dsp::ProcessSpec spec { sampleRate, (juce::uint32) juce::jmax (1, samplesPerBlock), 2 };
-    busCompressor.prepare (spec);
-    busCompressor.setThreshold (-18.0f);
-    busCompressor.setRatio (3.0f);
-    busCompressor.setAttack (10.0f);   // deja pasar el ataque: conserva la pegada
-    busCompressor.setRelease (120.0f);
-    busRoom.prepare (spec);
-    busRoom.reset();
+    bus.prepare (sampleRate, samplesPerBlock);
 }
 
 bool DrummerProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -252,24 +245,8 @@ void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     sampler.render (buffer, pos, numSamples - pos);
     midi.clear();
 
-    // Bus: compresión (con algo de ganancia de compensación) y sala
-    if (buffer.getNumChannels() == 2)
-    {
-        juce::dsp::AudioBlock<float> blk (buffer);
-        juce::dsp::ProcessContextReplacing<float> ctx (blk);
-        busCompressor.process (ctx);
-        buffer.applyGain (juce::Decibels::decibelsToGain (3.0f));
-
-        juce::dsp::Reverb::Parameters rp;
-        rp.roomSize = 0.3f;
-        rp.damping = 0.55f;
-        rp.width = 0.9f;
-        rp.wetLevel = 0.3f * room->load();
-        rp.dryLevel = 1.0f;
-        busRoom.setParameters (rp);
-        if (rp.wetLevel > 0.001f)
-            busRoom.process (ctx);
-    }
+    // Bus: sala, compresión en paralelo y de bus, saturación
+    bus.process (buffer, room->load());
 
     buffer.applyGain (juce::Decibels::decibelsToGain (volumeDb->load(), -36.0f));
 }

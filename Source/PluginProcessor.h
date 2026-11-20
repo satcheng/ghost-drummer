@@ -8,6 +8,7 @@
 #include "groove/GrooveLibrary.h"
 #include "licensing/License.h"
 #include "sampler/DrumSampler.h"
+#include "mix/DrumBus.h"
 
 class DrummerProcessor : public juce::AudioProcessor,
                          public juce::ChangeBroadcaster,   // avisa a la interfaz de cambios en canción o batería
@@ -107,8 +108,7 @@ private:
     std::atomic<float>* room = nullptr;
 
     // Bus de batería: compresión suave y sala corta, como en una mezcla real
-    juce::dsp::Compressor<float> busCompressor;
-    juce::dsp::Reverb busRoom;
+    DrumBus bus;
     double demoSecondsPlayed = 0.0;
     double currentSampleRate = 44100.0;
 

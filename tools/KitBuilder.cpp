@@ -95,6 +95,41 @@ juce::AudioBuffer<float> mixHit (juce::AudioFormatManager& fm, const juce::File&
     return mix;
 }
 
+// Ecualización de mezcla por pieza, como la haría un técnico al grabar el kit
+struct Band { enum Type { Peak, HighPass } type; double freq, q; float db; };
+const std::map<int, std::vector<Band>> pieceEq {
+    { kit::Kick,      { { Band::Peak, 60, 1.0, 2.0f }, { Band::Peak, 380, 1.4, -5.0f }, { Band::Peak, 4000, 1.0, 4.0f } } },   // menos cartón, más mazo
+    { kit::Snare,     { { Band::HighPass, 70, 0.7, 0 }, { Band::Peak, 220, 1.0, 2.0f }, { Band::Peak, 900, 1.5, -2.5f }, { Band::Peak, 6000, 0.8, 3.0f } } },
+    { kit::TomHigh,   { { Band::Peak, 400, 1.2, -3.0f }, { Band::Peak, 4000, 1.0, 2.0f } } },
+    { kit::TomMid,    { { Band::Peak, 400, 1.2, -3.0f }, { Band::Peak, 4000, 1.0, 2.0f } } },
+    { kit::TomFloor,  { { Band::Peak, 350, 1.2, -3.0f }, { Band::Peak, 4000, 1.0, 2.0f } } },
+    { kit::HatClosed, { { Band::HighPass, 250, 0.7, 0 } } },
+    { kit::HatPedal,  { { Band::HighPass, 250, 0.7, 0 } } },
+    { kit::HatOpen,   { { Band::HighPass, 250, 0.7, 0 } } },
+    { kit::Crash,     { { Band::HighPass, 200, 0.7, 0 } } },
+    { kit::Ride,      { { Band::HighPass, 180, 0.7, 0 } } },
+    { kit::RideBell,  { { Band::HighPass, 180, 0.7, 0 } } },
+};
+
+void equalise (juce::AudioBuffer<float>& b, double rate, int piece)
+{
+    auto it = pieceEq.find (piece);
+    if (it == pieceEq.end())
+        return;
+    for (auto& band : it->second)
+    {
+        const auto c = band.type == Band::HighPass
+                         ? juce::IIRCoefficients::makeHighPass (rate, band.freq, band.q)
+                         : juce::IIRCoefficients::makePeakFilter (rate, band.freq, band.q, juce::Decibels::decibelsToGain (band.db));
+        for (int ch = 0; ch < b.getNumChannels(); ++ch)
+        {
+            juce::IIRFilter f;
+            f.setCoefficients (c);
+            f.processSamples (b.getWritePointer (ch), b.getNumSamples());
+        }
+    }
+}
+
 // Recorta la cola cuando cae 60 dB por debajo del pico (o al máximo de la pieza) con fade final
 void trim (juce::AudioBuffer<float>& b, double rate, float maxSeconds)
 {
@@ -169,6 +204,7 @@ int main (int argc, char* argv[])
                     std::cerr << info.id << ": falta la capa " << l << " rr" << rr << "\n";
                     return 1;
                 }
+                equalise (b, rate, piece);
                 trim (b, rate, info.maxSeconds);
                 piecePeak = juce::jmax (piecePeak, b.getMagnitude (0, b.getNumSamples()));
                 hits.push_back (std::move (b));
