@@ -143,6 +143,19 @@ public:
             expect (! generator::generate (a, lib, ps).hits.empty(), groove::styleNames[(size_t) s]);
         }
 
+        beginTest ("Con backbeat, bombo en el 1 de cada compás");
+        for (auto style : { groove::Rock, groove::Pop, groove::HipHop, groove::Shuffle })
+            for (uint32_t seed : { 1u, 2u, 3u, 4u, 5u })
+            {
+                auto ps = p;
+                ps.style = style;
+                ps.seed = seed;
+                auto perf = generator::generate (a, lib, ps);
+                for (int bar = 0; bar < a.numBars; ++bar)
+                    expect (hasHit (perf, kit::Kick, (ps.firstBar + bar) * 4.0, 0.05),
+                            juce::String (groove::styleNames[(size_t) style]) + " semilla " + juce::String (seed) + " compás " + juce::String (bar + 1));
+            }
+
         beginTest ("Exportar MIDI");
         auto midi = midiexport::toMidiFile (p1);
         int noteOns = 0;

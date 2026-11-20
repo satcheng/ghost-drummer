@@ -93,6 +93,13 @@ int main (int argc, char* argv[])
             std::cout << b + 1 << ":" << juce::String (nov[(size_t) b], 2) << "/" << juce::String (a.barEnergy[(size_t) b], 2)
                       << (b % 8 == 7 ? "\n" : "  ");
         std::cout << "\n";
+        for (int b = 0; b < juce::jmin (8, a.numBars); ++b) // graves por semicorchea en los primeros compases
+        {
+            std::cout << "  graves c" << b + 1 << ":";
+            for (int k = 0; k < a.stepsPerBar(); ++k)
+                std::cout << " " << juce::String (a.stepLow[(size_t) (b * a.stepsPerBar() + k)], 1);
+            std::cout << "\n";
+        }
     }
     std::cout << "  desfase de la toma: " << a.timingOffsetMs << " ms\n";
     for (auto& s : a.sections)

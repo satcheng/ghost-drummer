@@ -148,6 +148,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
     // El batería se pone donde va la toma (no donde va el clic) y el feel se suma encima
     const double feelBeats = (a.timingOffsetMs + p.feelMs) / 1000.0 * beatsPerSecond;
     const bool tripletGrid = p.style == groove::Shuffle;
+    const bool backbeatStyle = p.style == groove::Rock || p.style == groove::Pop || p.style == groove::HipHop || p.style == groove::Shuffle;
 
     // Un groove (y compás de arranque) por tipo de sección, elegido con su nivel medio
     struct Choice { const groove::Groove* groove; int start; };
@@ -163,8 +164,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
     for (auto& [key, lv] : levelByKey)
     {
         juce::Random rng ((juce::int64) p.seed * 7919 + key);
-        const bool backbeat = p.style == groove::Rock || p.style == groove::Pop || p.style == groove::HipHop || p.style == groove::Shuffle;
-        const auto* g = chooseBeat (beats, lv.first / (float) lv.second, p.complexity, a.bpm, backbeat, rng);
+        const auto* g = chooseBeat (beats, lv.first / (float) lv.second, p.complexity, a.bpm, backbeatStyle, rng);
         choices[key] = { g, rng.nextInt ((int) g->steadyBars.size()) };
     }
 
@@ -267,6 +267,10 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                     hits.push_back ({ 0, kit::Kick, 105 });
                 info.hasCrash = true;
             }
+
+            // Con backbeat, el bombo marca el 1 de cada compás: es lo que ancla al resto de la banda
+            if (backbeatStyle && mode == Mode::Full && ! hasPieceNear (hits, 0, stepTicks / 2, { kit::Kick }))
+                hits.push_back ({ 0, kit::Kick, 100 });
 
             // El bombo sigue los acentos de la toma (no en el fill, ni encima de la caja, ni en secciones ligeras)
             if (! fillBar && mode == Mode::Full && p.followAccents > 0.0f)
