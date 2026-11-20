@@ -63,30 +63,35 @@ const groove::Groove* chooseBeat (const std::vector<Candidate>& pool, float leve
     return best;
 }
 
-// Fill como lo tocaría un batería: arranca en la caja, baja por los toms (agudo, medio, base)
-// y crece en volumen hasta el siguiente compás. Las figuras salen de un vocabulario corto y
-// conocido; la semilla elige entre ellas.
+// Fill como lo tocaría un batería: crece en volumen hasta el siguiente compás. Las figuras salen
+// de un vocabulario conocido (bajar por los toms, redobles de caja, caja y toms alternados,
+// figuras con silencios); la semilla elige entre ellas y nunca repite la figura del fill anterior.
 //   beats: tiempos que dura (los últimos del compás); subdivision: 2 corcheas, 3 tresillos, 4 semicorcheas
-std::vector<groove::Hit> makeFill (int beats, int subdivision, float level, bool kickOnBeats, juce::Random& rng)
+std::vector<groove::Hit> makeFill (int beats, int subdivision, float level, bool kickOnBeats, juce::Random& rng, std::string& lastFigure)
 {
     using P = kit::Piece;
     const int perBeat = subdivision;
     const int notes = beats * perBeat;
 
     // Figura: una pieza por nota ('.' silencio). Se elige una de cada familia según la longitud.
-    static const std::vector<std::string> oneBeat4 { "SSSS", "SSHM", "S.HF", "SSMF" };
-    static const std::vector<std::string> twoBeats4 { "SSSSHHFF", "SSHHMMFF", "S.SSH.F.", "SSSSHMFF" };
-    static const std::vector<std::string> fourBeats4 { "S.S.S.S.SSHHMMFF", "S.S.SSSSHHHHFFFF", "SSSSS.SSHHMM.FFF" };
-    static const std::vector<std::string> oneBeat3 { "SSS", "SHF" };
-    static const std::vector<std::string> twoBeats3 { "SSSHHF", "SSHMMF" };
-    static const std::vector<std::string> oneBeat2 { "SS", "HF" };
-    static const std::vector<std::string> twoBeats2 { "SSHF", "SHMF" };
+    static const std::vector<std::string> oneBeat4 { "SSSS", "SSHM", "S.HF", "SSMF", "S.SS", "SSFF", ".SSS", "S.FF", "HHFF" };
+    static const std::vector<std::string> twoBeats4 { "SSSSHHFF", "SSHHMMFF", "S.SSH.F.", "SSSSHMFF", "S.S.SSSS", "SFSFSFSF",
+                                                      "..SSHHFF", "S..SS.SS", "SSHHSSFF", "S.HHM.FF", "SSS.FFF." };
+    static const std::vector<std::string> fourBeats4 { "S.S.S.S.SSHHMMFF", "S.S.SSSSHHHHFFFF", "SSSSS.SSHHMM.FFF", "S.SSS.SSS.SSSSSS",
+                                                       "SSHHSSMMSSFFSSFF", "S..S..S.SSHHMMFF" };
+    static const std::vector<std::string> oneBeat3 { "SSS", "SHF", "S.S", "SSF" };
+    static const std::vector<std::string> twoBeats3 { "SSSHHF", "SSHMMF", "S.SSSS", "SHFSHF" };
+    static const std::vector<std::string> oneBeat2 { "SS", "HF", "SF" };
+    static const std::vector<std::string> twoBeats2 { "SSHF", "SHMF", "SSSS", "S.SF" };
 
     const std::vector<std::string>* pool = nullptr;
     if (perBeat == 3)      pool = beats == 1 ? &oneBeat3 : &twoBeats3;
     else if (perBeat == 2) pool = beats == 1 ? &oneBeat2 : &twoBeats2;
     else                   pool = beats == 1 ? &oneBeat4 : beats == 2 ? &twoBeats4 : &fourBeats4;
     std::string figure = (*pool)[(size_t) rng.nextInt ((int) pool->size())];
+    for (int tries = 0; tries < 8 && figure == lastFigure; ++tries) // un batería no repite el fill anterior
+        figure = (*pool)[(size_t) rng.nextInt ((int) pool->size())];
+    lastFigure = figure;
     while ((int) figure.size() < notes)      // 4 tiempos con tresillos/corcheas: se dobla la de 2
         figure = std::string (figure.size(), 'S').substr (0, (size_t) notes - figure.size()) + figure;
 
@@ -321,6 +326,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
     }
 
     juce::Random jitterRng ((juce::int64) p.seed);
+    std::string lastFillFigure;
     const int steps = a.stepsPerBar();
 
     for (size_t si = 0; si < a.sections.size(); ++si)
@@ -404,7 +410,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             {
                 const auto& next = a.sections[si + 1];
                 const float rise = next.energy - s.energy;
-                juce::Random rng ((juce::int64) p.seed * 104729 + (juce::int64) (s.label * 31 + next.label));
+                juce::Random rng ((juce::int64) p.seed * 104729 + (juce::int64) si * 7907 + (juce::int64) (s.label * 31 + next.label));
                 int fillBeats = rise > 0.4f && p.complexity > 0.65f && mode == Mode::Full ? 4
                               : rise > -0.15f ? 2
                               : rise > -0.35f ? 1 : 0;
@@ -417,7 +423,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                     const float fillLevel = rise < -0.15f ? level * 0.7f : juce::jmax (level, sectionLevel (next, p));
                     const int from = (4 - fillBeats) * ticksPerBeat - stepTicks / 4;
                     hits.erase (std::remove_if (hits.begin(), hits.end(), [&] (auto& h) { return h.offset >= from; }), hits.end());
-                    fillHits = makeFill (fillBeats, subdivision, fillLevel, p.complexity > 0.5f && rise > 0.0f, rng);
+                    fillHits = makeFill (fillBeats, subdivision, fillLevel, p.complexity > 0.5f && rise > 0.0f, rng, lastFillFigure);
                     info.hasFill = true;
                 }
             }

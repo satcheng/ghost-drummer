@@ -266,6 +266,39 @@ public:
             expect (barPattern (perf, b0 + 1) == barPattern (perf, b0 + 5));
         }
 
+        beginTest ("Los fills de la misma transición no se repiten");
+        {
+            // A B A B: dos veces el paso de estrofa a estribillo
+            auto ab = makeAnalysis();
+            const int n = 32;
+            ab.numBars = n;
+            ab.stepAccent.assign ((size_t) n * 16, 0.1f);
+            ab.stepLow.assign ((size_t) n * 16, 0.05f);
+            ab.barEnergy.assign ((size_t) n, 0.4f);
+            for (int bar : { 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31 })
+                ab.barEnergy[(size_t) bar] = 0.9f;
+            ab.barLevelDb.assign ((size_t) n, -20.0f);
+            ab.barFeatures.assign ((size_t) n, {});
+            ab.wave.assign ((size_t) n * wavePointsPerBar, 0.5f);
+            auto verse = ab.sections[0], chorus = ab.sections[1];
+            chorus.fill = true;
+            auto verse2 = verse, chorus2 = chorus;
+            verse2.firstBar = 16;
+            chorus2.firstBar = 24;
+            ab.sections = { verse, chorus, verse2, chorus2 };
+            auto perf = generator::generate (ab, lib, p);
+            auto fillOf = [&] (int bar)
+            {
+                std::set<std::pair<int, int>> f;
+                for (auto& x : barPattern (perf, p.firstBar + bar))
+                    if (x.first == kit::Snare || kit::isTom (x.first))
+                        if (x.second >= 8)
+                            f.insert (x);
+                return f;
+            };
+            expect (fillOf (7) != fillOf (23), "el fill de A a B cambia la segunda vez");
+        }
+
         beginTest ("Exportar MIDI");
         auto midi = midiexport::toMidiFile (p1);
         int noteOns = 0;

@@ -19,6 +19,37 @@ public:
         expect (missing.isEmpty(), missing.joinIntoString (", "));
         sampler->prepare (44100.0);
 
+        beginTest ("Capas que crecen y variantes igual de fuertes");
+        {
+            // Volumen del ataque (primeros 30 ms) de cada sample, en dB
+            juce::FlacAudioFormat flac;
+            for (auto& piece : kit::pieces)
+            {
+                float previous = -200.0f;
+                for (int l = 1; l <= kit::maxLayers; ++l)
+                {
+                    std::vector<float> levels;
+                    for (int rr = 1; rr <= kit::maxRoundRobins; ++rr)
+                    {
+                        auto f = kitDir.getChildFile (juce::String (piece.id) + "_v" + juce::String (l) + "_rr" + juce::String (rr) + ".flac");
+                        std::unique_ptr<juce::AudioFormatReader> r (f.existsAsFile() ? flac.createReaderFor (f.createInputStream().release(), true) : nullptr);
+                        if (r == nullptr)
+                            break;
+                        juce::AudioBuffer<float> b (2, (int) (0.03 * r->sampleRate));
+                        r->read (&b, 0, b.getNumSamples(), 0, true, true);
+                        levels.push_back (juce::Decibels::gainToDecibels (b.getRMSLevel (0, 0, b.getNumSamples())));
+                    }
+                    if (levels.empty())
+                        break;
+                    const auto [lo, hi] = std::minmax_element (levels.begin(), levels.end());
+                    const juce::String where = juce::String (piece.id) + " capa " + juce::String (l);
+                    expectLessThan (*hi - *lo, 1.0f, where + ": variantes con volumen distinto");
+                    expectGreaterThan (*lo, previous + 1.0f, where + ": no suena más fuerte que la anterior");
+                    previous = *hi;
+                }
+            }
+        }
+
         beginTest ("Dos golpes iguales seguidos no repiten sample");
         auto hit = [&]
         {

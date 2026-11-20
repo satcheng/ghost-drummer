@@ -210,6 +210,33 @@ int main (int argc, char* argv[])
                 hits.push_back (std::move (b));
             }
 
+        // Volumen coherente: las variantes de una capa suenan igual de fuertes (cambian de timbre, no
+        // de nivel) y cada capa al menos 1,5 dB por encima de la anterior. Los samples originales
+        // tienen saltos de hasta 5 dB que se oyen como golpes que se escapan.
+        {
+            auto attackDb = [rate] (const juce::AudioBuffer<float>& b)
+            {
+                const int n = juce::jmin (b.getNumSamples(), (int) (0.03 * rate));
+                return juce::Decibels::gainToDecibels (b.getRMSLevel (0, 0, n), -120.0f);
+            };
+            float previous = -200.0f;
+            piecePeak = 0.0f;
+            for (int l = 0; l < (int) layers.size(); ++l)
+            {
+                float mean = 0.0f;
+                for (int rr = 0; rr < numRR; ++rr)
+                    mean += attackDb (hits[(size_t) (l * numRR + rr)]) / (float) numRR;
+                const float target = juce::jmax (mean, previous + 1.5f);
+                for (int rr = 0; rr < numRR; ++rr)
+                {
+                    auto& b = hits[(size_t) (l * numRR + rr)];
+                    b.applyGain (juce::Decibels::decibelsToGain (target - attackDb (b)));
+                    piecePeak = juce::jmax (piecePeak, b.getMagnitude (0, b.getNumSamples()));
+                }
+                previous = target;
+            }
+        }
+
         const float gain = 0.89f / piecePeak; // -1 dBFS en el golpe más fuerte
         int i = 0;
         for (int l = 0; l < (int) layers.size(); ++l)
