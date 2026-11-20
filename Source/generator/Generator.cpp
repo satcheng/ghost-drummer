@@ -111,8 +111,8 @@ std::vector<groove::Hit> makeFill (int beats, int subdivision, float level, bool
 
 // El 4/4 de manual, siempre con charles: corcheas (semicorcheas en las partes fuertes con mucha
 // complejidad), caja en 2 y 4. El bombo forma una frase de 2 compases: el primero va en 1 y 3
-// («3 y» en las partes fuertes), el segundo responde con «2 y». Con complejidad media, notas
-// fantasma de caja justo antes de cada golpe.
+// («3 y» en las partes fuertes); con complejidad alta, el segundo responde con «2 y» y entran
+// notas fantasma de caja justo antes de cada golpe. Por defecto, el patrón llano.
 // Dinámica de batería con oficio: el charles marca la negra y deja el contratiempo flojo
 // (con más capas de sample, también cambia el timbre), el 1 se marca un poco, caja y bombo
 // constantes y la fuerza sube y baja despacio a lo largo de la frase (no al azar).
@@ -120,7 +120,7 @@ std::vector<groove::Hit> basicBar (float level, float complexity, bool triplet, 
 {
     const int off8 = triplet ? ticksPerBeat * 2 / 3 : ticksPerBeat / 2; // shuffle: corchea de tresillo
     const bool loud = level >= 0.7f;
-    const bool sixteenths = loud && complexity >= 0.7f && ! triplet;
+    const bool sixteenths = loud && complexity >= 0.8f && ! triplet;
     const float phrase = 5.0f * std::sin ((float) bar * 0.8f) + 3.0f * std::sin ((float) bar * 0.31f + 1.0f);
     const float lift = loud ? 6.0f : 0.0f; // partes fuertes: el charles suena más abierto de fuerza
     std::vector<groove::Hit> h;
@@ -149,16 +149,19 @@ std::vector<groove::Hit> basicBar (float level, float complexity, bool triplet, 
         if (level >= 0.6f && complexity >= 0.35f)
             add (2 * ticksPerBeat + off8, kit::Kick, 92);
     }
-    else if (complexity >= 0.35f)
+    else
     {
-        add (ticksPerBeat + off8, kit::Kick, 94);                          // «2 y»
-        if (complexity >= 0.6f && ! triplet)
+        if (level >= 0.6f && complexity >= 0.35f && complexity < 0.6f) // sin respuesta: igual que el primero
+            add (2 * ticksPerBeat + off8, kit::Kick, 92);
+        if (complexity >= 0.6f)
+            add (ticksPerBeat + off8, kit::Kick, 94);                          // «2 y»
+        if (complexity >= 0.75f && ! triplet)
             add (ticksPerBeat + 3 * stepTicks, kit::Kick, 86);             // «2 a»: doble antes del 3
     }
 
     add (ticksPerBeat, kit::Snare, 110 + 0.4f * phrase);
     add (3 * ticksPerBeat, kit::Snare, 114 + 0.4f * phrase);
-    if (complexity >= 0.45f && ! triplet) // fantasmas: «1 a» y «3 a», casi sin volumen
+    if (complexity >= 0.65f && ! triplet) // fantasmas: «1 a» y «3 a», casi sin volumen
     {
         add (3 * stepTicks, kit::Snare, 30);
         add (2 * ticksPerBeat + 3 * stepTicks, kit::Snare, 34);
