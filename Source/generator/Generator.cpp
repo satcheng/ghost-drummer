@@ -113,27 +113,24 @@ std::vector<groove::Hit> makeFill (int beats, int subdivision, float level, bool
 // complejidad), caja en 2 y 4. El bombo forma una frase de 2 compases: el primero va en 1 y 3
 // («3 y» en las partes fuertes); con complejidad alta, el segundo responde con «2 y» y entran
 // notas fantasma de caja justo antes de cada golpe. Por defecto, el patrón llano.
-// Dinámica de batería con oficio: el charles marca la negra y deja el contratiempo flojo
-// (con más capas de sample, también cambia el timbre), el 1 se marca un poco, caja y bombo
-// constantes y la fuerza sube y baja despacio a lo largo de la frase (no al azar).
-std::vector<groove::Hit> basicBar (float level, float complexity, bool triplet, int bar, bool answer, juce::Random& rng)
+// Las notas van exactas en la rejilla, con la acentuación de manual (el charles marca la negra,
+// el 1 algo más); el timing y la respiración los pone después un batería real (applyFeel).
+std::vector<groove::Hit> basicBar (float level, float complexity, bool triplet, bool answer)
 {
     const int off8 = triplet ? ticksPerBeat * 2 / 3 : ticksPerBeat / 2; // shuffle: corchea de tresillo
     const bool loud = level >= 0.7f;
     const bool sixteenths = loud && complexity >= 0.8f && ! triplet;
-    const float phrase = 5.0f * std::sin ((float) bar * 0.8f) + 3.0f * std::sin ((float) bar * 0.31f + 1.0f);
     const float lift = loud ? 6.0f : 0.0f; // partes fuertes: el charles suena más abierto de fuerza
     std::vector<groove::Hit> h;
     auto add = [&] (int tick, int piece, float vel)
     {
-        const float v = vel + (float) rng.nextInt ({ -3, 4 });
-        h.push_back ({ (int16_t) (tick + rng.nextInt ({ -4, 5 })), (uint8_t) piece, (uint8_t) juce::jlimit (1, 127, juce::roundToInt (v)) });
+        h.push_back ({ (int16_t) tick, (uint8_t) piece, (uint8_t) juce::jlimit (1, 127, juce::roundToInt (vel)) });
     };
     for (int b = 0; b < 4; ++b)
     {
         const int t = b * ticksPerBeat;
-        add (t, kit::HatClosed, 98.0f + lift + (b == 0 ? 8.0f : 0.0f) + phrase);
-        add (t + off8, kit::HatClosed, 60.0f + lift + 0.5f * phrase);
+        add (t, kit::HatClosed, 98.0f + lift + (b == 0 ? 8.0f : 0.0f));
+        add (t + off8, kit::HatClosed, 60.0f + lift);
         if (sixteenths)
         {
             add (t + stepTicks, kit::HatClosed, 44.0f + lift);
@@ -159,14 +156,73 @@ std::vector<groove::Hit> basicBar (float level, float complexity, bool triplet, 
             add (ticksPerBeat + 3 * stepTicks, kit::Kick, 86);             // «2 a»: doble antes del 3
     }
 
-    add (ticksPerBeat, kit::Snare, 110 + 0.4f * phrase);
-    add (3 * ticksPerBeat, kit::Snare, 114 + 0.4f * phrase);
+    add (ticksPerBeat, kit::Snare, 110);
+    add (3 * ticksPerBeat, kit::Snare, 114);
     if (complexity >= 0.65f && ! triplet) // fantasmas: «1 a» y «3 a», casi sin volumen
     {
         add (3 * stepTicks, kit::Snare, 30);
         add (2 * ticksPerBeat + 3 * stepTicks, kit::Snare, 34);
     }
     return h;
+}
+
+// Familias de piezas para copiar el feel: platos que marcan el tiempo, caja y bombo
+int feelFamily (int piece)
+{
+    if (kit::isTimeKeeper (piece)) return 0;
+    if (piece == kit::Snare || piece == kit::SideStick) return 1;
+    if (piece == kit::Kick) return 2;
+    return -1;
+}
+
+// Fuerza media del batería por familia y semicorchea, en todo el groove: la referencia para saber
+// si un golpe concreto lo tocó más fuerte o más flojo de lo que suele en esa posición
+using FeelReference = std::array<std::array<float, 16>, 3>;
+
+int stepOf (int offset) { return ((int) std::lround (offset / (double) stepTicks) % 16 + 16) % 16; }
+
+FeelReference feelReference (const groove::Groove& g)
+{
+    FeelReference sum {}, count {};
+    for (int b : g.steadyBars)
+        for (auto& h : g.bars[(size_t) b])
+            if (const int f = feelFamily (h.piece); f >= 0)
+            {
+                sum[(size_t) f][(size_t) stepOf (h.offset)] += h.velocity;
+                count[(size_t) f][(size_t) stepOf (h.offset)] += 1.0f;
+            }
+    for (size_t f = 0; f < 3; ++f)
+        for (size_t k = 0; k < 16; ++k)
+            sum[f][k] = count[f][k] > 0.0f ? sum[f][k] / count[f][k] : 0.0f;
+    return sum;
+}
+
+// El feel de un batería real sobre el patrón: cada golpe toma el desvío de timing del golpe de la
+// misma familia en la misma semicorchea del compás que tocó, y cuánto más fuerte o flojo lo dio
+// respecto a lo que suele en esa posición (la acentuación del patrón se mantiene).
+// Las notas no cambian; el compás de origen cambia con cada compás, así que ninguno suena igual.
+void applyFeel (std::vector<groove::Hit>& hits, const std::vector<groove::Hit>& played, const FeelReference& ref)
+{
+    for (auto& h : hits)
+    {
+        const int f = feelFamily (h.piece);
+        if (f < 0)
+            continue;
+        const groove::Hit* best = nullptr;
+        for (auto& src : played)
+            if (feelFamily (src.piece) == f && std::abs (src.offset - h.offset) <= stepTicks / 2
+                && (best == nullptr || std::abs (src.offset - h.offset) < std::abs (best->offset - h.offset)))
+                best = &src;
+        if (best == nullptr)
+            continue;
+        h.offset = best->offset;
+        const float usual = ref[(size_t) f][(size_t) stepOf (best->offset)];
+        if (usual > 0.0f)
+        {
+            const float ratio = juce::jlimit (0.75f, 1.25f, best->velocity / usual);
+            h.velocity = (uint8_t) juce::jlimit (1, 127, juce::roundToInt (h.velocity * ratio));
+        }
+    }
 }
 
 // Semicorcheas donde la toma acentúa los graves en toda la sección (no en un compás suelto):
@@ -295,6 +351,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         info.grooveName = mode == Mode::Tacet ? "espera y entra" : mode == Mode::Light ? g.name + " (ligero)" : g.name;
 
         const auto followSteps = sectionKickAccents (a, s, p.followAccents);
+        const auto feelRef = feelReference (g);
 
         for (int i = 0; i < s.numBars; ++i)
         {
@@ -306,8 +363,9 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             std::vector<groove::Hit> hits;
             if (basic)
             {
-                juce::Random barRng ((juce::int64) p.seed * 15485863 + bar);
-                hits = basicBar (level, p.complexity, tripletGrid, bar, i % 2 == 1, barRng);
+                hits = basicBar (level, p.complexity, tripletGrid, i % 2 == 1);
+                const auto& steady = g.steadyBars;
+                applyFeel (hits, g.bars[(size_t) steady[(size_t) ((choice.start + i) % (int) steady.size())]], feelRef);
             }
             else
             {

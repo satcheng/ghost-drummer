@@ -182,6 +182,52 @@ public:
                 expect (barPattern (p1, b0 + bar) == chorus, "estribillo, compás " + juce::String (bar + 1));
         }
 
+        beginTest ("Feel de un batería real: el patrón básico toma su timing y su fuerza");
+        {
+            // Biblioteca de un solo groove: el batería toca el contratiempo del charles 30 ticks tarde
+            // y la caja del 4 más fuerte en compases alternos
+            groove::Library one;
+            groove::Groove g;
+            g.name = "rock/prueba";
+            g.bpm = 100;
+            for (int bar = 0; bar < 8; ++bar)
+            {
+                std::vector<groove::Hit> hits;
+                for (int e = 0; e < 8; ++e)
+                    hits.push_back ({ (int16_t) (e * 240 + (e % 2 == 1 ? 30 : 0)), kit::HatClosed, 80 });
+                hits.push_back ({ 0, kit::Kick, 100 });
+                hits.push_back ({ 960, kit::Kick, 100 });
+                hits.push_back ({ 480, kit::Snare, 100 });
+                hits.push_back ({ 1440, kit::Snare, (uint8_t) (bar % 2 == 0 ? 80 : 120) });
+                g.bars.push_back (hits);
+            }
+            one.grooves.push_back (g);
+            groove::Library::computeStats (one.grooves.back());
+
+            auto ph = p;
+            ph.humanize = 0.5f; // microtiming tal cual lo tocó
+            auto perf = generator::generate (a, one, ph);
+            const double barStart = (p.firstBar + 1) * 4.0;
+            int late = 0;
+            for (auto& h : perf.hits)
+                if (h.piece == kit::HatClosed && h.beat >= barStart && h.beat < barStart + 3.9)
+                {
+                    const double inBeat = (h.beat - barStart) - std::floor (h.beat - barStart);
+                    if (inBeat > 0.25) // contratiempo
+                        late += std::abs (inBeat - (0.5 + 30.0 / 480.0)) < 0.02 ? 1 : 0;
+                }
+            expectEquals (late, 4, "los contratiempos llegan tarde como en el groove");
+
+            auto snare4 = [&] (int bar)
+            {
+                for (auto& h : perf.hits)
+                    if (h.piece == kit::Snare && std::abs (h.beat - ((p.firstBar + bar) * 4.0 + 3.0)) < 0.1)
+                        return h.velocity;
+                return 0.0f;
+            };
+            expectGreaterThan (std::abs (snare4 (1) - snare4 (2)), 0.08f, "la fuerza respira como la del batería");
+        }
+
         beginTest ("Con complejidad alta, frase de 2 compases");
         {
             const int b0 = p.firstBar;
