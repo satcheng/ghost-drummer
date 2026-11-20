@@ -11,119 +11,16 @@ juce::var object (std::initializer_list<std::pair<const char*, juce::var>> field
         o->setProperty (k, v);
     return juce::var (o);
 }
-
-juce::var array (std::initializer_list<juce::var> items)
-{
-    juce::Array<juce::var> a;
-    for (auto& v : items)
-        a.add (v);
-    return juce::var (a);
-}
-
-juce::var strictTool (const char* name, const juce::String& description, juce::var properties, juce::var required)
-{
-    return object ({ { "name", name },
-                     { "description", description },
-                     { "strict", true },
-                     { "input_schema", object ({ { "type", "object" },
-                                                 { "properties", properties },
-                                                 { "required", required },
-                                                 { "additionalProperties", false } }) } });
-}
-
-juce::String errorMessage (const juce::var& response, int status)
-{
-    const auto message = response["error"]["message"].toString();
-    if (status == 401)
-        return juce::String::fromUTF8 ("La clave de la API no es válida.");
-    if (status == 429)
-        return juce::String::fromUTF8 ("Demasiadas peticiones seguidas: prueba en unos segundos.");
-    if (status == 529 || status >= 500)
-        return juce::String::fromUTF8 ("El servicio está saturado o caído ahora mismo: prueba en un rato.");
-    return message.isNotEmpty() ? message : "Error " + juce::String (status);
-}
 } // namespace
 
 Conversation::Conversation (Controls& c, Transport t) : controls (c), transport (std::move (t)) {}
-
-juce::String Conversation::systemPrompt()
-{
-    return juce::String::fromUTF8 (R"(Eres el batería de la banda dentro de deGuevara Drummer, un plugin de Ableton. El músico ha grabado una toma (guitarra, voz...) y tú tocas la batería sobre ella. Te habla como a un batería de sesión: «más contundente en el estribillo», «el puente más tranquilo», «no metas tantos redobles».
-
-Qué controlas:
-- Estilo (set_style).
-- Parámetros globales (set_parameter):
-  - intensity (0-1): fuerza y energía general.
-  - complexity (0-1): cuánto adorna. Hasta 0.6 es un 4/4 llano; desde 0.6 el bombo responde en el segundo compás de cada frase; desde 0.65 entran notas fantasma de caja; desde 0.75, bombo doble; desde 0.8, charles en semicorcheas en las partes fuertes; desde 0.85 deja el patrón de manual y toca grooves de baterías reales del dataset, más variados.
-  - feel (-30 a 30 ms): negativo va por delante del tiempo, positivo por detrás.
-  - humanize (0-1): 0 cuantizado, 0.5 como lo tocaría una persona, 1 más suelto.
-  - follow (0-1): cuánto sigue el bombo los acentos graves de la toma.
-  - room (0-1): cuánta sala.
-  - volume (dB, -36 a 6).
-- Por sección (set_section, índices de get_song):
-  - fill: 1 para hacer redoble al final de la sección, 0 para no hacerlo.
-  - crash: 1 para crash al entrar, 0 para no.
-  - intensity: de -0.5 a 0.5 sobre la intensidad global, solo en esa sección.
-
-Cómo trabajar:
-- Antes de tocar nada por sección, llama a get_song para ver la estructura (las secciones se numeran desde 0; los compases que ve el músico empiezan en 1).
-- Traduce lo que pide a cambios concretos y hazlos. Si es ambiguo, haz lo más probable y dilo; no hagas preguntas salvo que no haya forma razonable de decidir.
-- Haz cambios moderados (0.1-0.2 en un parámetro) salvo que pida algo claro y grande.
-- Si pide algo que el plugin no sabe hacer (por ejemplo, abrir el charles en una parte o cambiar el patrón de un compás concreto), dilo con franqueza y ofrece lo más parecido que sí puedes hacer.
-- Responde como un batería en un ensayo: corto, en el idioma del músico, diciendo qué has cambiado y dónde. Sin listas largas ni jerga técnica del plugin.)");
-}
-
-juce::var Conversation::tools()
-{
-    const auto emptyProps = juce::var (new juce::DynamicObject());
-    return array ({
-        strictTool ("get_song",
-                    juce::String::fromUTF8 ("Estructura de la canción detectada y ajustes actuales del batería: tempo, secciones (índice, compases, papel, energía, fill, crash, intensidad de la sección) y parámetros globales."),
-                    emptyProps, juce::var (juce::Array<juce::var>())),
-        strictTool ("set_style",
-                    juce::String::fromUTF8 ("Cambia el estilo de la batería."),
-                    object ({ { "style", object ({ { "type", "string" },
-                                                   { "enum", array ({ "Rock", "Pop", "Funk", "Hip-hop", "Latino", "Shuffle" }) } }) } }),
-                    array ({ "style" })),
-        strictTool ("set_parameter",
-                    juce::String::fromUTF8 ("Cambia un parámetro global: intensity, complexity, humanize, follow y room van de 0 a 1; feel en ms de -30 (delante) a 30 (detrás); volume en dB de -36 a 6."),
-                    object ({ { "name", object ({ { "type", "string" },
-                                                  { "enum", array ({ "intensity", "complexity", "feel", "humanize", "follow", "room", "volume" }) } }) },
-                              { "value", object ({ { "type", "number" } }) } }),
-                    array ({ "name", "value" })),
-        strictTool ("set_section",
-                    juce::String::fromUTF8 ("Cambia un ajuste de una sección (índice de get_song): fill 1/0, crash 1/0, intensity de -0.5 a 0.5 sobre la global."),
-                    object ({ { "section", object ({ { "type", "integer" } }) },
-                              { "setting", object ({ { "type", "string" }, { "enum", array ({ "fill", "crash", "intensity" }) } }) },
-                              { "value", object ({ { "type", "number" } }) } }),
-                    array ({ "section", "setting", "value" })),
-    });
-}
 
 juce::StringPairArray Conversation::headers (const Config& config)
 {
     juce::StringPairArray h;
     h.set ("Content-Type", "application/json");
-    h.set ("x-api-key", config.apiKey);
-    h.set ("anthropic-version", "2026-10-21");
-    h.set ("anthropic-beta", "server-side-fallback-2026-07-01");
+    h.set ("Authorization", "Bearer " + config.license);
     return h;
-}
-
-juce::var Conversation::buildRequest (const Config& config) const
-{
-    return object ({
-        { "model", config.model },
-        { "max_tokens", 16000 },
-        { "system", array ({ object ({ { "type", "text" }, { "text", systemPrompt() } }) }) },
-        { "tools", tools() },
-        { "messages", juce::var (messages) },
-        { "output_config", object ({ { "effort", "medium" } }) },
-        // Si un filtro de seguridad rechaza la petición por error, la API la repite con otro modelo
-        { "fallbacks", "default" },
-        // Caché automática: cada turno solo paga entero lo nuevo
-        { "cache_control", object ({ { "type", "ephemeral" } }) },
-    });
 }
 
 juce::var Conversation::runTool (const juce::var& toolUse)
@@ -141,7 +38,7 @@ juce::var Conversation::runTool (const juce::var& toolUse)
     else if (name == "set_section")
         error = controls.setSection ((int) in["section"], in["setting"].toString(), (double) in["value"]);
     else
-        error = "Herramienta desconocida: " + name;
+        error = juce::String::fromUTF8 ("Esta versión del plugin no sabe hacer esto: ") + name;
 
     auto block = object ({ { "type", "tool_result" },
                            { "tool_use_id", toolUse["id"] },
@@ -151,40 +48,54 @@ juce::var Conversation::runTool (const juce::var& toolUse)
     return block;
 }
 
-juce::String Conversation::send (const juce::String& text, const Config& config, juce::String& error)
+juce::String Conversation::send (const juce::String& text, const Config& config, juce::String& error, juce::String& errorCode)
 {
     const int start = messages.size();
     messages.add (object ({ { "role", "user" }, { "content", text } }));
-    auto rollback = [&] (const juce::String& why)
+    auto rollback = [&] (const juce::String& why, const juce::String& code)
     {
         // Lo que no terminó no queda en la conversación: la siguiente petición es la de antes + el mensaje nuevo
         messages.removeRange (start, messages.size() - start);
         error = why;
+        errorCode = code;
         return juce::String();
     };
 
-    const auto url = config.baseUrl.trimCharactersAtEnd ("/") + "/v1/messages";
+    if (config.license.isEmpty())
+        return rollback (juce::String::fromUTF8 ("Activa tu licencia para hablar con el batería."), "invalid_license");
+
+    const auto url = config.baseUrl.trimCharactersAtEnd ("/") + "/api/v1/drummer/messages";
     for (int turn = 0; turn < 10; ++turn)
     {
+        const auto body = object ({ { "messages", juce::var (messages) }, { "plugin_version", config.pluginVersion } });
         int status = 0;
         juce::String transportError;
-        const auto response = transport (url, headers (config), juce::JSON::toString (buildRequest (config), true), status, transportError);
+        const auto response = transport (url, headers (config), juce::JSON::toString (body, true), status, transportError);
         if (response.isVoid() || response.isUndefined())
-            return rollback (transportError.isNotEmpty() ? transportError : juce::String::fromUTF8 ("No hay respuesta del servicio."));
-        if (status >= 400 || response["type"].toString() == "error")
-            return rollback (errorMessage (response, status));
+            return rollback (transportError.isNotEmpty() ? transportError : juce::String::fromUTF8 ("El servicio del batería no responde."),
+                             "unreachable");
 
-        const auto& u = response["usage"];
-        total.input += (juce::int64) u["input_tokens"];
-        total.output += (juce::int64) u["output_tokens"];
-        total.cacheRead += (juce::int64) u["cache_read_input_tokens"];
-        total.cacheWrite += (juce::int64) u["cache_creation_input_tokens"];
+        const auto& err = response["error"];
+        if (status >= 400 || err.isObject())
+        {
+            if (err["balance"].isString())
+                lastBalance = err["balance"].toString();
+            const auto code = err["code"].toString();
+            if (code == "conversation_too_long")
+                messages.clear(); // la siguiente vez empieza de cero
+            return rollback (err["message"].toString().isNotEmpty() ? err["message"].toString()
+                                                                    : "Error " + juce::String (status),
+                             code.isNotEmpty() ? code : "http_" + juce::String (status));
+        }
+
+        if (response["balance"].isString())
+            lastBalance = response["balance"].toString();
 
         // La respuesta entera (razonamiento incluido) vuelve tal cual en la siguiente petición
-        const auto content = response["content"];
+        const auto content = response["message"]["content"];
         messages.add (object ({ { "role", "assistant" }, { "content", content } }));
 
-        const auto stop = response["stop_reason"].toString();
+        const auto stop = response["message"]["stop_reason"].toString();
         if (stop == "tool_use")
         {
             juce::Array<juce::var> results; // todos los resultados juntos, en un solo mensaje
@@ -208,7 +119,8 @@ juce::String Conversation::send (const juce::String& text, const Config& config,
             reply += juce::String::fromUTF8 (" (respuesta cortada)");
         return reply;
     }
-    return rollback (juce::String::fromUTF8 ("El batería ha dado demasiadas vueltas sin terminar. Prueba a pedirlo de otra forma."));
+    return rollback (juce::String::fromUTF8 ("El batería ha dado demasiadas vueltas sin terminar. Prueba a pedirlo de otra forma."),
+                     "too_many_turns");
 }
 
 Transport httpTransport()
@@ -222,18 +134,18 @@ Transport httpTransport()
 
         auto options = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inPostData)
                            .withExtraHeaders (headerText)
-                           .withConnectionTimeoutMs (90000)
+                           .withConnectionTimeoutMs (130000)
                            .withStatusCode (&status);
         auto stream = juce::URL (url).withPOSTData (body).createInputStream (options);
         if (stream == nullptr)
         {
-            error = juce::String::fromUTF8 ("No se pudo conectar con el servicio. ¿Hay conexión a internet?");
+            error = juce::String::fromUTF8 ("No se pudo conectar con el servicio del batería. ¿Hay conexión a internet?");
             return {};
         }
         const auto text = stream->readEntireStreamAsString();
         auto parsed = juce::JSON::parse (text);
         if (parsed.isVoid())
-            error = "Respuesta no válida del servicio (" + juce::String (status) + ")";
+            error = juce::String::fromUTF8 ("Respuesta no válida del servicio (") + juce::String (status) + ")";
         return parsed;
     };
 }

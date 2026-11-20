@@ -32,7 +32,7 @@ if(EXISTS ${LICENSE_KEY_FILE})
 else()
     set(DG_LICENSE_PUBLIC_KEY "")
 endif()
-set(DG_AGENT_URL "https://api.anthropic.com" CACHE STRING "Servicio del batería conversacional: la API de Anthropic o el servidor propio que mide el gasto")
+set(DG_AGENT_URL "https://deguevara-drummer-api.vercel.app" CACHE STRING "Servicio del batería conversacional (repo deguevara-drummer-api): cobra el saldo y llama a Claude")
 set(DG_BUY_URL "" CACHE STRING "Página de compra que abre el botón «Comprar licencia» (vacío: sin botón)")
 
 # Lógica sin interfaz: la comparten el plugin y los tests
@@ -133,6 +133,7 @@ if(DG_BUILD_TOOLS)
     target_compile_definitions(Render PRIVATE
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
         JucePlugin_Name="deGuevara Drummer"
+        JucePlugin_VersionString="${PROJECT_VERSION}"
         JUCE_MODAL_LOOPS_PERMITTED=1
         DG_LICENSE_PUBLIC_KEY="${DG_LICENSE_PUBLIC_KEY}"
         DG_BUY_URL="${DG_BUY_URL}"

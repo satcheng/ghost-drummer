@@ -7,9 +7,6 @@
 #include <map>
 #include <mutex>
 #include <thread>
-#if JUCE_MAC || JUCE_LINUX
- #include <sys/stat.h>
-#endif
 
 namespace
 {
@@ -202,7 +199,6 @@ DrummerProcessor::DrummerProcessor()
     agentLink = std::make_shared<AgentLink>();
     agentLink->owner = this;
     agentLink->conversation = std::make_unique<agent::Conversation> (*agentLink, agent::httpTransport());
-    agentKey = agentKeyFile().loadFileAsString().trim();
 
     missingSamples = sampler.loadKit (embeddedSample);
     jassert (missingSamples.isEmpty());
@@ -375,25 +371,11 @@ void DrummerProcessor::setSectionIntensity (int section, float offset)
 
 // ---------------------------------------------------------------------------
 // El batería con el que se habla
-juce::File DrummerProcessor::agentKeyFile()
+void DrummerProcessor::openCreditsPage()
 {
-    return licensing::LicenseState::file().getSiblingFile ("anthropic-key.txt");
-}
-
-void DrummerProcessor::setAgentKey (const juce::String& key)
-{
-    agentKey = key.trim();
-    auto f = agentKeyFile();
-    f.getParentDirectory().createDirectory();
-    if (agentKey.isEmpty())
-        f.deleteFile();
-    else if (f.replaceWithText (agentKey))
-    {
-       #if JUCE_MAC || JUCE_LINUX
-        ::chmod (f.getFullPathName().toRawUTF8(), 0600); // solo lo lee el usuario
-       #endif
-    }
-    sendChangeMessage();
+    // La licencia va tras "#": el navegador no la manda al servidor ni queda en sus logs
+    juce::URL (juce::String (DG_AGENT_URL).trimCharactersAtEnd ("/") + "/saldo#" + juce::URL::addEscapeChars (license.key(), true))
+        .launchInDefaultBrowser();
 }
 
 void DrummerProcessor::askDrummer (const juce::String& message)
@@ -402,31 +384,35 @@ void DrummerProcessor::askDrummer (const juce::String& message)
     if (drummerThinking || text.isEmpty())
         return;
     chat.push_back ({ false, text });
-    if (agentKey.isEmpty())
+    if (! license.isLicensed())
     {
-        chat.push_back ({ true, juce::String::fromUTF8 ("Para hablar conmigo hace falta una clave de la API de Anthropic.") });
+        chat.push_back ({ true, juce::String::fromUTF8 ("Para hablar conmigo hace falta activar tu licencia.") });
         sendChangeMessage();
         return;
     }
     drummerThinking = true;
+    drummerErrorCode = {};
     sendChangeMessage();
 
     agent::Config config;
-    config.apiKey = agentKey;
+    config.license = license.key();
     config.baseUrl = DG_AGENT_URL;
+    config.pluginVersion = JucePlugin_VersionString;
     std::thread ([link = agentLink, config, text]
     {
-        juce::String error;
-        const auto reply = link->conversation->send (text, config, error);
-        const auto usage = link->conversation->usage();
-        juce::MessageManager::callAsync ([link, reply, error, usage]
+        juce::String error, code;
+        const auto reply = link->conversation->send (text, config, error, code);
+        const auto balance = link->conversation->balance();
+        juce::MessageManager::callAsync ([link, reply, error, code, balance]
         {
             std::lock_guard<std::mutex> lock (link->mutex);
             if (auto* p = link->owner)
             {
                 p->chat.push_back ({ true, error.isNotEmpty() ? error : reply });
                 p->drummerThinking = false;
-                p->agentUsage = usage;
+                p->drummerErrorCode = code;
+                if (balance.isNotEmpty())
+                    p->drummerBalance = balance;
                 p->sendChangeMessage();
             }
         });

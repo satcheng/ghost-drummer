@@ -89,9 +89,10 @@ public:
     const std::vector<ChatLine>& getChat() const { return chat; }
     bool isDrummerThinking() const { return drummerThinking; }
     void askDrummer (const juce::String& text);
-    bool hasAgentKey() const { return agentKey.isNotEmpty(); }
-    void setAgentKey (const juce::String& key); // se guarda en este ordenador, no en el proyecto
-    agent::Usage getAgentUsage() const { return agentUsage; }
+    bool canTalkToDrummer() const { return license.isLicensed(); } // la licencia es la credencial
+    juce::String getDrummerBalance() const { return drummerBalance; } // «4,37 €»; vacío si aún no se sabe
+    bool drummerNeedsCredit() const { return drummerErrorCode == "insufficient_credit"; }
+    void openCreditsPage();                                            // recargar saldo en el navegador
 
 private:
     void parameterChanged (const juce::String& id, float value) override;
@@ -139,9 +140,7 @@ private:
     std::shared_ptr<AgentLink> agentLink;
     std::vector<ChatLine> chat;
     bool drummerThinking = false;
-    juce::String agentKey;
-    agent::Usage agentUsage;
-    static juce::File agentKeyFile();
+    juce::String drummerBalance, drummerErrorCode;
     double currentSampleRate = 44100.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrummerProcessor)

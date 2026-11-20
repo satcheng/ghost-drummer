@@ -73,6 +73,9 @@ public:
     bool isLicensed() const { return current.has_value(); }
     juce::String licensee() const { return current ? current->email : juce::String(); }
 
+    // El texto de la licencia activa: es la credencial del músico ante el servicio del batería
+    juce::String key() const { return current ? file().loadFileAsString().removeCharacters (" \t\r\n") : juce::String(); }
+
     bool activate (const juce::String& key)
     {
         auto l = verify (key, publicKey());

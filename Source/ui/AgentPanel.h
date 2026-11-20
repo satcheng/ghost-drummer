@@ -3,8 +3,8 @@
 
 class DrummerProcessor;
 
-// Panel lateral para hablar con el batería: conversación, campo de texto y, la primera vez,
-// la clave de la API (que se guarda solo en este ordenador). Muestra lo que lleva gastado.
+// Panel lateral para hablar con el batería: conversación, campo de texto, saldo y botón para
+// recargarlo. La credencial es la licencia del plugin; sin licencia, explica que hace falta.
 class AgentPanel : public juce::Component
 {
 public:
@@ -18,12 +18,10 @@ public:
 
 private:
     void send();
-    void showKeyForm (bool show);
 
     DrummerProcessor& proc;
-    juce::Label title, status, keyHelp;
-    juce::TextEditor history, input, keyInput;
-    juce::TextButton sendButton, keyButton, changeKeyButton, closeButton { "Cerrar" };
-    bool editingKey = false;
+    juce::Label title, status, noLicense;
+    juce::TextEditor history, input;
+    juce::TextButton sendButton, creditsButton, closeButton { "Cerrar" };
     size_t shownLines = (size_t) -1;
 };
