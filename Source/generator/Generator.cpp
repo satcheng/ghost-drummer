@@ -109,17 +109,20 @@ std::vector<groove::Hit> makeFill (int beats, int subdivision, float level, bool
     return hits;
 }
 
-// El 4/4 de manual: plato en corcheas, bombo en 1 y 3, caja en 2 y 4. Las secciones fuertes
-// van al ride y añaden bombo en el «3 y».
-// Dinámica de batería con oficio: el plato marca la negra y deja el contratiempo más flojo
-// (con más capas de sample, también cambia el timbre), el 1 se marca un poco, la caja y el
-// bombo son constantes y la fuerza sube y baja despacio a lo largo de la frase (no al azar).
-std::vector<groove::Hit> basicBar (float level, float complexity, bool triplet, int bar, juce::Random& rng)
+// El 4/4 de manual, siempre con charles: corcheas (semicorcheas en las partes fuertes con mucha
+// complejidad), caja en 2 y 4. El bombo forma una frase de 2 compases: el primero va en 1 y 3
+// («3 y» en las partes fuertes), el segundo responde con «2 y». Con complejidad media, notas
+// fantasma de caja justo antes de cada golpe.
+// Dinámica de batería con oficio: el charles marca la negra y deja el contratiempo flojo
+// (con más capas de sample, también cambia el timbre), el 1 se marca un poco, caja y bombo
+// constantes y la fuerza sube y baja despacio a lo largo de la frase (no al azar).
+std::vector<groove::Hit> basicBar (float level, float complexity, bool triplet, int bar, bool answer, juce::Random& rng)
 {
     const int off8 = triplet ? ticksPerBeat * 2 / 3 : ticksPerBeat / 2; // shuffle: corchea de tresillo
-    const bool ride = level >= 0.7f;
-    const int keeper = ride ? kit::Ride : kit::HatClosed;
+    const bool loud = level >= 0.7f;
+    const bool sixteenths = loud && complexity >= 0.7f && ! triplet;
     const float phrase = 5.0f * std::sin ((float) bar * 0.8f) + 3.0f * std::sin ((float) bar * 0.31f + 1.0f);
+    const float lift = loud ? 6.0f : 0.0f; // partes fuertes: el charles suena más abierto de fuerza
     std::vector<groove::Hit> h;
     auto add = [&] (int tick, int piece, float vel)
     {
@@ -128,16 +131,38 @@ std::vector<groove::Hit> basicBar (float level, float complexity, bool triplet, 
     };
     for (int b = 0; b < 4; ++b)
     {
-        const float accent = (b == 0 ? 8.0f : 0.0f) + phrase;
-        add (b * ticksPerBeat, keeper, (ride ? 92.0f : 98.0f) + accent);
-        add (b * ticksPerBeat + off8, keeper, (ride ? 66.0f : 60.0f) + 0.5f * phrase);
+        const int t = b * ticksPerBeat;
+        add (t, kit::HatClosed, 98.0f + lift + (b == 0 ? 8.0f : 0.0f) + phrase);
+        add (t + off8, kit::HatClosed, 60.0f + lift + 0.5f * phrase);
+        if (sixteenths)
+        {
+            add (t + stepTicks, kit::HatClosed, 44.0f + lift);
+            add (t + 3 * stepTicks, kit::HatClosed, 46.0f + lift);
+        }
     }
+
+    // Bombo: frase de 2 compases
     add (0, kit::Kick, 112);
     add (2 * ticksPerBeat, kit::Kick, 104);
-    if (level >= 0.6f && complexity >= 0.35f)
-        add (2 * ticksPerBeat + off8, kit::Kick, 90);
+    if (! answer)
+    {
+        if (level >= 0.6f && complexity >= 0.35f)
+            add (2 * ticksPerBeat + off8, kit::Kick, 92);
+    }
+    else if (complexity >= 0.35f)
+    {
+        add (ticksPerBeat + off8, kit::Kick, 94);                          // «2 y»
+        if (complexity >= 0.6f && ! triplet)
+            add (ticksPerBeat + 3 * stepTicks, kit::Kick, 86);             // «2 a»: doble antes del 3
+    }
+
     add (ticksPerBeat, kit::Snare, 110 + 0.4f * phrase);
     add (3 * ticksPerBeat, kit::Snare, 114 + 0.4f * phrase);
+    if (complexity >= 0.45f && ! triplet) // fantasmas: «1 a» y «3 a», casi sin volumen
+    {
+        add (3 * stepTicks, kit::Snare, 30);
+        add (2 * ticksPerBeat + 3 * stepTicks, kit::Snare, 34);
+    }
     return h;
 }
 
@@ -279,7 +304,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             if (basic)
             {
                 juce::Random barRng ((juce::int64) p.seed * 15485863 + bar);
-                hits = basicBar (level, p.complexity, tripletGrid, bar, barRng);
+                hits = basicBar (level, p.complexity, tripletGrid, bar, i % 2 == 1, barRng);
             }
             else
             {
@@ -336,27 +361,34 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                 }
             }
 
-            // Adorno cada 4 compases, siempre el mismo en la sección: charles abierto en el «4 y»,
-            // bombo que anticipa el 1 o nota fantasma de caja
-            if (basic && mode != Mode::Tacet && i % 4 == 3 && ! fillBar)
+            // Adorno cada 4 compases, siempre el mismo en la sección y solo de caja y bombo (lo que
+            // suena con el resto del patrón): bombo que anticipa el 1, caja en el «4 a» o arrastre
+            // de caja en el 4 (dos semicorcheas que crecen hacia el compás siguiente)
+            if (basic && mode == Mode::Full && i % 4 == 3 && ! fillBar)
             {
-                const int off8 = tripletGrid ? ticksPerBeat * 2 / 3 : ticksPerBeat / 2;
-                const int tick = 3 * ticksPerBeat + off8;
                 juce::Random orn ((juce::int64) p.seed * 31 + keyOf (s));
-                int kind = orn.nextInt (3);
-                const bool hat = std::any_of (hits.begin(), hits.end(), [] (auto& h) { return h.piece == kit::HatClosed; });
-                if (kind == 0 && ! hat)
-                    kind = 1;
-                if (kind == 0)
+                const int kind = orn.nextInt (3);
+                const int beat4 = 3 * ticksPerBeat;
+                const int off8 = tripletGrid ? ticksPerBeat * 2 / 3 : ticksPerBeat / 2;
+                const int last = tripletGrid ? ticksPerBeat * 5 / 6 : 3 * stepTicks;
+                auto removeSnareGhosts = [&]
                 {
-                    for (auto& h : hits)
-                        if (h.piece == kit::HatClosed && std::abs (h.offset - tick) < stepTicks)
-                            h.piece = kit::HatOpen, h.velocity = 84;
+                    hits.erase (std::remove_if (hits.begin(), hits.end(), [&] (auto& h)
+                                { return h.piece == kit::Snare && h.offset > beat4 && h.velocity < 60; }), hits.end());
+                };
+                if (kind == 0 && ! hasPieceNear (hits, beat4 + off8, stepTicks * 3 / 2, { kit::Kick }))
+                    hits.push_back ({ (int16_t) (beat4 + off8), kit::Kick, 94 });
+                else if (kind == 1)
+                {
+                    removeSnareGhosts();
+                    hits.push_back ({ (int16_t) (beat4 + last), kit::Snare, 72 });
                 }
-                else if (kind == 1 && mode == Mode::Full)
-                    hits.push_back ({ (int16_t) tick, kit::Kick, 92 });
-                else if (mode == Mode::Full)
-                    hits.push_back ({ (int16_t) (3 * ticksPerBeat + (tripletGrid ? ticksPerBeat * 5 / 6 : 3 * stepTicks)), kit::Snare, 50 });
+                else
+                {
+                    removeSnareGhosts();
+                    hits.push_back ({ (int16_t) (beat4 + off8), kit::Snare, 64 });
+                    hits.push_back ({ (int16_t) (beat4 + last), kit::Snare, 80 });
+                }
             }
 
             // Crash al entrar: sustituye al hi-hat/ride del primer tiempo y lleva bombo

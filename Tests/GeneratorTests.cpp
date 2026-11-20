@@ -168,18 +168,37 @@ public:
                             juce::String (groove::styleNames[(size_t) style]) + " semilla " + juce::String (seed) + " compás " + juce::String (bar + 1));
             }
 
-        beginTest ("Patrón básico: el mismo en toda la sección, con un adorno cada 4 compases");
+        beginTest ("Patrón básico: frase de 2 compases que se repite, con un adorno cada 4");
         {
             const int b0 = p.firstBar;
-            const auto base = barPattern (p1, b0);
-            for (int bar : { 1, 2, 4, 5, 6 })
-                expect (barPattern (p1, b0 + bar) == base, "compás " + juce::String (bar + 1));
-            expect (barPattern (p1, b0 + 3) != base, "adorno en el compás 4");
-            expect (base.count ({ kit::Snare, 4 }) == 1 && base.count ({ kit::Snare, 12 }) == 1);
-            expect (base.count ({ kit::Kick, 0 }) == 1 && base.count ({ kit::Kick, 8 }) == 1);
-            const auto chorus = barPattern (p1, b0 + 9);
-            for (int bar : { 10, 13, 14 })
-                expect (barPattern (p1, b0 + bar) == chorus, "estribillo, compás " + juce::String (bar + 1));
+            const auto barA = barPattern (p1, b0), barB = barPattern (p1, b0 + 1);
+            expect (barPattern (p1, b0 + 2) == barA && barPattern (p1, b0 + 4) == barA && barPattern (p1, b0 + 6) == barA);
+            expect (barPattern (p1, b0 + 5) == barB);
+            // (sin seguir la toma: aquí la toma acentúa justo el «2 y» en todos los compases)
+            auto pOwn = p;
+            pOwn.followAccents = 0.0f;
+            auto own = generator::generate (a, lib, pOwn);
+            expect (barPattern (own, b0 + 1) != barPattern (own, b0), "el segundo compás responde al primero");
+            expect (barPattern (p1, b0 + 3) != barB, "adorno en el compás 4");
+            expect (barA.count ({ kit::Snare, 4 }) == 1 && barA.count ({ kit::Snare, 12 }) == 1);
+            expect (barA.count ({ kit::Kick, 0 }) == 1 && barA.count ({ kit::Kick, 8 }) == 1);
+            expect (barPattern (p1, b0 + 9) == barPattern (p1, b0 + 13), "estribillo, compases 10 y 14");
+            expect (barPattern (p1, b0 + 10) == barPattern (p1, b0 + 14), "estribillo, compases 11 y 15");
+        }
+
+        beginTest ("Patrón básico: siempre charles, nada de ride ni charles abierto sueltos");
+        for (auto& h : p1.hits)
+            expect (h.piece != kit::Ride && h.piece != kit::HatOpen && h.piece != kit::RideBell);
+
+        beginTest ("Notas fantasma de caja con complejidad media");
+        {
+            const int ghosts = (int) std::count_if (p1.hits.begin(), p1.hits.end(), [] (auto& h) { return h.piece == kit::Snare && h.velocity < 0.4f; });
+            expectGreaterThan (ghosts, 10);
+            auto pSimple = p;
+            pSimple.complexity = 0.2f;
+            auto simple = generator::generate (a, lib, pSimple);
+            expectEquals ((int) std::count_if (simple.hits.begin(), simple.hits.end(), [&] (auto& h)
+                          { return h.piece == kit::Snare && h.velocity < 0.4f && h.beat < (p.firstBar + 3) * 4.0; }), 0); // sin el adorno del compás 4
         }
 
         beginTest ("Grooves del dataset: dos compases en bucle");
