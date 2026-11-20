@@ -94,6 +94,7 @@ int main (int argc, char* argv[])
                       << (b % 8 == 7 ? "\n" : "  ");
         std::cout << "\n";
     }
+    std::cout << "  desfase de la toma: " << a.timingOffsetMs << " ms\n";
     for (auto& s : a.sections)
         std::cout << "  " << a.letterFor (s) << " " << roleName (s.role) << ": compases " << s.firstBar + 1 << "-"
                   << s.firstBar + s.numBars << ", energía " << juce::roundToInt (s.energy * 100) << "%"

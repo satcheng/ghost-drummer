@@ -145,7 +145,8 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
     const double beatsPerSecond = a.bpm / 60.0;
     const double jitterBeats = juce::jmax (0.0f, p.humanize - 0.5f) * 2.0 * 0.006 * beatsPerSecond;
     const float velJitter = 0.06f * p.humanize;
-    const double feelBeats = p.feelMs / 1000.0 * beatsPerSecond;
+    // El batería se pone donde va la toma (no donde va el clic) y el feel se suma encima
+    const double feelBeats = (a.timingOffsetMs + p.feelMs) / 1000.0 * beatsPerSecond;
     const bool tripletGrid = p.style == groove::Shuffle;
 
     // Un groove (y compás de arranque) por tipo de sección, elegido con su nivel medio

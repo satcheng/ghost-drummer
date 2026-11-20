@@ -7,7 +7,7 @@ namespace
 const std::vector<int> chordA { 60, 64, 67 };      // Do mayor
 const std::vector<int> chordB { 57, 62, 65, 69 };  // Re menor con La grave
 
-SongAnalysis analyseVerseChorus()
+SongAnalysis analyseVerseChorus (double offsetSeconds = 0.0)
 {
     // Estrofa (A, floja, bombo en 1 y 3) / estribillo (B, fuerte, bombo sincopado) x2
     std::vector<synth::Part> parts {
@@ -16,7 +16,7 @@ SongAnalysis analyseVerseChorus()
         { 8, chordA, 0.4f, { 0, 8 } },
         { 8, chordB, 1.0f, { 0, 6, 8, 14 } },
     };
-    auto audio = synth::render (parts, 120.0, 44100.0);
+    auto audio = synth::render (parts, 120.0, 44100.0, offsetSeconds);
     analysis::Options opt;
     opt.bpm = 120.0;
     auto a = analysis::analyze (audio, 44100.0, opt);
@@ -46,6 +46,17 @@ public:
         // Compás 10 (estribillo): síncopa en 6
         expectGreaterThan (a.stepLow[(size_t) (10 * 16 + 6)], 0.5f);
         expectLessThan (a.stepLow[(size_t) (10 * 16 + 5)], 0.2f);
+
+        beginTest ("Desfase de la toma respecto al clic");
+        expectWithinAbsoluteError (a.timingOffsetMs, 0.0f, 4.0f);
+        for (double off : { -0.030, 0.020 })
+        {
+            auto shifted = analyseVerseChorus (off);
+            expectWithinAbsoluteError (shifted.timingOffsetMs, (float) (off * 1000.0), 4.0f);
+            // Los acentos se leen sobre la rejilla desplazada: siguen en su semicorchea
+            expectGreaterThan (shifted.stepLow[(size_t) (10 * 16 + 6)], 0.5f);
+            expectLessThan (shifted.stepLow[(size_t) (10 * 16 + 5)], 0.2f);
+        }
 
         beginTest ("Energía por compás");
         expectGreaterThan (a.barEnergy[10], a.barEnergy[2] + 0.2f);
@@ -113,6 +124,7 @@ public:
         expectEquals (b.numBars, a.numBars);
         expectEquals ((int) b.sections.size(), (int) a.sections.size());
         expectEquals (b.stepLow[(size_t) (10 * 16 + 6)], a.stepLow[(size_t) (10 * 16 + 6)]);
+        expectEquals (b.timingOffsetMs, a.timingOffsetMs);
 
         beginTest ("Datos corruptos no se aceptan");
         juce::MemoryBlock junk (out.getData(), out.getDataSize() / 2);

@@ -13,7 +13,8 @@ struct Part
     std::vector<int> thumpSteps;     // semicorcheas (0..15) con golpe grave en cada compás
 };
 
-inline juce::AudioBuffer<float> render (const std::vector<Part>& parts, double bpm, double sampleRate)
+// offsetSeconds desplaza los golpes respecto al clic (negativo: por delante)
+inline juce::AudioBuffer<float> render (const std::vector<Part>& parts, double bpm, double sampleRate, double offsetSeconds = 0.0)
 {
     const double barSeconds = 4.0 * 60.0 / bpm;
     int totalBars = 0;
@@ -43,7 +44,7 @@ inline juce::AudioBuffer<float> render (const std::vector<Part>& parts, double b
         for (int b = 0; b < p.bars; ++b)
             for (auto step : p.thumpSteps)
             {
-                const int start = (int) (((bar0 + b) * barSeconds + step * barSeconds / 16.0) * sampleRate);
+                const int start = juce::jmax (0, (int) (((bar0 + b) * barSeconds + step * barSeconds / 16.0 + offsetSeconds) * sampleRate));
                 for (int i = 0; i < (int) (0.15 * sampleRate) && start + i < out.getNumSamples(); ++i)
                 {
                     const double t = i / sampleRate;

@@ -137,16 +137,55 @@ SongAnalysis analyze (const juce::AudioBuffer<float>& audio, double sampleRate, 
     normalise (onset, 0.98f);
     normalise (lowOnset, 0.98f);
 
-    // ---- Semicorcheas: el ataque más fuerte cerca de cada posición ----
     const int steps = a.numBars * a.stepsPerBar();
     const double stepSeconds = secondsPerBeat / stepsPerBeat;
-    const double tolerance = juce::jmin (0.035, 0.4 * stepSeconds);
     const double frameCentre = 0.5 * fftSize / sampleRate; // la trama f mira alrededor de f*hop + N/2
+
+    // ---- Desfase de la toma respecto al clic ----
+    // Mucha gente toca (o graba, por latencia) un poco por delante o por detrás del
+    // clic. Se busca el desplazamiento de la rejilla que mejor cae sobre los ataques:
+    // el batería toca ahí y los acentos se leen ahí.
+    {
+        auto onsetAt = [&] (double t)
+        {
+            const double pos = (t - frameCentre) * sampleRate / hop;
+            const int f = (int) std::floor (pos);
+            if (f < 0 || f + 1 >= numFrames)
+                return 0.0f;
+            const float frac = (float) (pos - f);
+            return onset[(size_t) f] + frac * (onset[(size_t) f + 1] - onset[(size_t) f]);
+        };
+        const int maxMs = (int) (1000.0 * juce::jmin (0.06, 0.4 * stepSeconds));
+        std::vector<double> score ((size_t) (2 * maxMs + 1), 0.0);
+        for (int ms = -maxMs; ms <= maxMs; ++ms)
+            for (int s = 0; s < steps; ++s)
+                score[(size_t) (ms + maxMs)] += onsetAt (s * stepSeconds + ms / 1000.0);
+
+        // Suavizado de ±3 ms y máximo; si no hay un máximo claro (toma sin ritmo), sin desfase
+        int bestMs = 0;
+        double best = -1.0, lowest = 1.0e30;
+        for (int i = 0; i < (int) score.size(); ++i)
+        {
+            double sum = 0.0;
+            int n = 0;
+            for (int j = juce::jmax (0, i - 3); j <= juce::jmin ((int) score.size() - 1, i + 3); ++j, ++n)
+                sum += score[(size_t) j];
+            sum /= n;
+            lowest = juce::jmin (lowest, sum);
+            if (sum > best)
+                best = sum, bestMs = i - maxMs;
+        }
+        a.timingOffsetMs = best > 1.1 * lowest ? (float) bestMs : 0.0f;
+    }
+    const double offsetSeconds = a.timingOffsetMs / 1000.0;
+
+    // ---- Semicorcheas: el ataque más fuerte cerca de cada posición ----
+    const double tolerance = juce::jmin (0.035, 0.4 * stepSeconds);
     a.stepAccent.assign ((size_t) steps, 0.0f);
     a.stepLow.assign ((size_t) steps, 0.0f);
     for (int s = 0; s < steps; ++s)
     {
-        const double t = s * stepSeconds;
+        const double t = s * stepSeconds + offsetSeconds;
         const int f0 = juce::jmax (1, (int) std::floor ((t - tolerance - frameCentre) * sampleRate / hop));
         const int f1 = juce::jmin (numFrames - 1, (int) std::ceil ((t + tolerance - frameCentre) * sampleRate / hop));
         for (int f = f0; f <= f1; ++f)

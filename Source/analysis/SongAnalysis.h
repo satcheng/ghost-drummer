@@ -49,6 +49,7 @@ struct SongAnalysis
     int beatsPerBar = 4;
     double durationSeconds = 0.0;
     int numBars = 0;
+    float timingOffsetMs = 0.0f;    // dónde toca la toma respecto al clic (negativo: por delante)
 
     std::vector<float> stepAccent;  // fuerza de ataque por semicorchea (0..1)
     std::vector<float> stepLow;     // ataque en graves (<150 Hz) por semicorchea (0..1)
@@ -74,12 +75,13 @@ struct SongAnalysis
     // ---- Persistencia (se guarda dentro del proyecto de Ableton) ----
     void write (juce::OutputStream& out) const
     {
-        out.writeInt (2); // versión
+        out.writeInt (3); // versión
         out.writeString (fileName);
         out.writeDouble (bpm);
         out.writeInt (beatsPerBar);
         out.writeDouble (durationSeconds);
         out.writeInt (numBars);
+        out.writeFloat (timingOffsetMs);
         writeFloats (out, stepAccent);
         writeFloats (out, stepLow);
         writeFloats (out, barEnergy);
@@ -106,13 +108,15 @@ struct SongAnalysis
 
     bool read (juce::InputStream& in)
     {
-        if (in.readInt() != 2)
+        const int version = in.readInt(); // la 2 no guardaba el desfase
+        if (version != 2 && version != 3)
             return false;
         fileName = in.readString();
         bpm = in.readDouble();
         beatsPerBar = in.readInt();
         durationSeconds = in.readDouble();
         numBars = in.readInt();
+        timingOffsetMs = version >= 3 ? juce::jlimit (-100.0f, 100.0f, in.readFloat()) : 0.0f;
         if (numBars < 0 || numBars > 10000 || beatsPerBar < 1 || beatsPerBar > 16)
             return false;
         if (! readFloats (in, stepAccent) || ! readFloats (in, stepLow) || ! readFloats (in, barEnergy)
