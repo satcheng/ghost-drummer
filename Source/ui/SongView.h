@@ -16,6 +16,7 @@ public:
     void setEmptyMessage (const juce::String& message);
 
     void paint (juce::Graphics&) override;
+    void resized() override { cacheDirty = true; }
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
 
@@ -31,6 +32,9 @@ private:
     float xForBar (double bar) const;              // compás relativo a la toma
     int sectionAt (juce::Point<float> p) const;
 
+    void paintStatic (juce::Graphics&);             // todo menos el cursor
+    std::optional<float> playheadX() const;
+    void repaintPlayheadAt (std::optional<float> x);
     void paintSections (juce::Graphics&, juce::Rectangle<float>);
     void paintWave (juce::Graphics&, juce::Rectangle<float>);
     void paintEnergy (juce::Graphics&, juce::Rectangle<float>);
@@ -41,6 +45,12 @@ private:
     int selected = -1;
     std::optional<double> playheadBeat;
     juce::String emptyMessage;
+
+    // Lo que no cambia al reproducir se dibuja una vez en una imagen; cada fotograma solo
+    // repinta la franja del cursor (la vista entera a 30 fps costaba un tercio de núcleo)
+    juce::Image cache;
+    float cacheScale = 0.0f;
+    bool cacheDirty = true;
 
     const std::vector<Row> rows { { "Secciones", 40 }, { "Toma", 110 }, { juce::String::fromUTF8 ("Energía"), 36 },
                                   { juce::String::fromUTF8 ("Crash · toms"), 22 }, { "Platos", 22 }, { "Caja", 22 }, { "Bombo", 22 } };

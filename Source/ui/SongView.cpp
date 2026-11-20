@@ -12,6 +12,7 @@ void SongView::setSong (const SongAnalysis* a, std::shared_ptr<const Performance
     analysis = a;
     performance = std::move (p);
     selected = sel;
+    cacheDirty = true;
     repaint();
 }
 
@@ -19,14 +20,37 @@ void SongView::setPlayheadBeat (std::optional<double> beat)
 {
     if (beat != playheadBeat)
     {
+        const auto before = playheadX();
         playheadBeat = beat;
-        repaint (getLocalBounds().withTrimmedLeft (labelWidth));
+        const auto after = playheadX();
+        if (before != after)
+        {
+            repaintPlayheadAt (before);
+            repaintPlayheadAt (after);
+        }
     }
+}
+
+std::optional<float> SongView::playheadX() const
+{
+    if (! playheadBeat || performance == nullptr || analysis == nullptr || ! analysis->isValid())
+        return std::nullopt;
+    const double bar = *playheadBeat / analysis->beatsPerBar - performance->firstBar;
+    if (bar < 0.0 || bar > analysis->numBars)
+        return std::nullopt;
+    return xForBar (bar);
+}
+
+void SongView::repaintPlayheadAt (std::optional<float> x)
+{
+    if (x)
+        repaint (juce::roundToInt (*x) - 3, 0, 6, getHeight());
 }
 
 void SongView::setEmptyMessage (const juce::String& m)
 {
     emptyMessage = m;
+    cacheDirty = true;
     repaint();
 }
 
@@ -72,6 +96,31 @@ void SongView::mouseMove (const juce::MouseEvent& e)
 
 void SongView::paint (juce::Graphics& g)
 {
+    // Imagen a la resolución real de la pantalla (x2 en Retina)
+    const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+    if (cacheDirty || ! juce::approximatelyEqual (scale, cacheScale) || cache.getWidth() != juce::roundToInt ((float) getWidth() * scale)
+        || cache.getHeight() != juce::roundToInt ((float) getHeight() * scale))
+    {
+        cache = juce::Image (juce::Image::ARGB, juce::jmax (1, juce::roundToInt ((float) getWidth() * scale)),
+                             juce::jmax (1, juce::roundToInt ((float) getHeight() * scale)), true);
+        juce::Graphics cg (cache);
+        cg.addTransform (juce::AffineTransform::scale (scale));
+        paintStatic (cg);
+        cacheScale = scale;
+        cacheDirty = false;
+    }
+    g.drawImageTransformed (cache, juce::AffineTransform::scale (1.0f / scale));
+
+    // Cursor de reproducción sobre la onda y los carriles
+    if (const auto x = playheadX())
+    {
+        g.setColour (theme::text);
+        g.fillRect (*x - 1.0f, rowArea (1).getY(), 2.0f, rowArea (6).getBottom() - rowArea (1).getY());
+    }
+}
+
+void SongView::paintStatic (juce::Graphics& g)
+{
     for (int i = 0; i < (int) rows.size(); ++i)
     {
         const auto r = rowArea (i);
@@ -99,18 +148,6 @@ void SongView::paint (juce::Graphics& g)
     paintEnergy (g, rowArea (2));
     for (int row = 3; row < 7; ++row)
         paintHits (g, rowArea (row), row);
-
-    // Cursor de reproducción sobre la onda y los carriles
-    if (playheadBeat && performance != nullptr)
-    {
-        const double bar = *playheadBeat / analysis->beatsPerBar - performance->firstBar;
-        if (bar >= 0.0 && bar <= analysis->numBars)
-        {
-            const float x = xForBar (bar);
-            g.setColour (theme::text);
-            g.fillRect (x - 1.0f, rowArea (1).getY(), 2.0f, rowArea (6).getBottom() - rowArea (1).getY());
-        }
-    }
 }
 
 void SongView::paintSections (juce::Graphics& g, juce::Rectangle<float> area)
