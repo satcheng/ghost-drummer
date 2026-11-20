@@ -209,6 +209,16 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
             chooseFile();
     };
     licenseButton.onClick = [this] { showLicense (true); };
+    agentButton.setClickingTogglesState (true);
+    agentButton.setTooltip (juce::String::fromUTF8 ("Pídele cambios como a un batería: «el puente más tranquilo», «sin redoble antes del estribillo»..."));
+    agentButton.onClick = [this]
+    {
+        agentPanel.setVisible (agentButton.getToggleState());
+        agentPanel.toFront (true);
+    };
+    agentPanel.onClose = [this] { agentButton.setToggleState (false, juce::sendNotification); };
+    addAndMakeVisible (agentButton);
+    addChildComponent (agentPanel);
     variationButton.setTooltip ("Mismos ajustes, otros grooves y fills");
     variationButton.onClick = [this] { proc.regenerate (true); };
 
@@ -286,7 +296,7 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
 
     setResizable (true, true);
     setResizeLimits (1000, 700, 1800, 1200);
-    setSize (1180, 760);
+    setSize (1280, 760);
     startTimerHz (30);
 }
 
@@ -401,9 +411,14 @@ void DrummerEditor::resized()
     loadButton.setBounds (header.removeFromRight (120).withSizeKeepingCentre (120, 44));
     header.removeFromRight (8);
     licenseButton.setBounds (header.removeFromRight (150).withSizeKeepingCentre (150, 36));
+    header.removeFromRight (8);
+    agentButton.setBounds (header.removeFromRight (180).withSizeKeepingCentre (180, 36));
     header.removeFromRight (12);
     statusPill = header.withSizeKeepingCentre (header.getWidth(), 36);
     r.removeFromTop (16);
+
+    // Conversación con el batería: panel lateral por encima del resto
+    agentPanel.setBounds (r.withLeft (r.getRight() - 420));
 
     // Panel de canción
     songPanel = r.removeFromTop (392);
@@ -466,6 +481,7 @@ void DrummerEditor::resized()
 // ---------------------------------------------------------------------------
 void DrummerEditor::changeListenerCallback (juce::ChangeBroadcaster*)
 {
+    agentPanel.refresh();
     refreshSong();
 }
 

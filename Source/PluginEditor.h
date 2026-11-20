@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "ui/SongView.h"
 #include "ui/Theme.h"
+#include "ui/AgentPanel.h"
 
 class DrummerEditor : public juce::AudioProcessorEditor,
                       public juce::FileDragAndDropTarget,
@@ -75,6 +76,7 @@ private:
     juce::TooltipWindow tooltips { this, 500 };
 
     juce::TextButton loadButton { "Cargar audio" }, analyseButton { "Analizar" }, licenseButton, variationButton { juce::String::fromUTF8 ("Otra variación") };
+    juce::TextButton agentButton { juce::String::fromUTF8 ("Hablar con el batería") };
     DragMidiButton dragButton { *this };
     juce::Label fileLabel, infoLabel, startBarLabel;
     juce::Slider startBar { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft };
@@ -91,6 +93,7 @@ private:
     float sectionEnergy = 0.0f;
 
     std::unique_ptr<LicensePanel> licensePanel;
+    AgentPanel agentPanel { proc };
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String transientMessage, lastHostStatus;
     int transientTicks = 0;

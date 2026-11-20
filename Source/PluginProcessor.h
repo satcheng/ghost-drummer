@@ -9,6 +9,8 @@
 #include "licensing/License.h"
 #include "sampler/DrumSampler.h"
 #include "mix/DrumBus.h"
+#include "agent/DrummerAgent.h"
+#include <mutex>
 
 class DrummerProcessor : public juce::AudioProcessor,
                          public juce::ChangeBroadcaster,   // avisa a la interfaz de cambios en canción o batería
@@ -58,6 +60,7 @@ public:
 
     void setSectionFill (int section, bool on);
     void setSectionCrash (int section, bool on);
+    void setSectionIntensity (int section, float offset); // -0.5..0.5 sobre la intensidad global
     void regenerate (bool newVariation);
 
     // Escribe el MIDI en un temporal y lo devuelve (fichero vacío si no hay batería o no hay licencia)
@@ -77,12 +80,31 @@ public:
 
     juce::StringArray missingSamples;
 
+    // ---- El batería con el que se habla (todo desde el hilo de mensajes) ----
+    struct ChatLine
+    {
+        bool fromDrummer;
+        juce::String text;
+    };
+    const std::vector<ChatLine>& getChat() const { return chat; }
+    bool isDrummerThinking() const { return drummerThinking; }
+    void askDrummer (const juce::String& text);
+    bool hasAgentKey() const { return agentKey.isNotEmpty(); }
+    void setAgentKey (const juce::String& key); // se guarda en este ordenador, no en el proyecto
+    agent::Usage getAgentUsage() const { return agentUsage; }
+
 private:
     void parameterChanged (const juce::String& id, float value) override;
     void handleAsyncUpdate() override;
     generator::Params currentParams() const;
     void setAnalysis (SongAnalysis newAnalysis);
     void publish (std::shared_ptr<const Performance> perf);
+
+    // Lo que hace el agente, en el hilo de mensajes. Devuelven "" o el error para el agente.
+    juce::var describeSongForAgent() const;
+    juce::String setStyleForAgent (const juce::String& style);
+    juce::String setParameterForAgent (const juce::String& name, double value);
+    juce::String setSectionForAgent (int section, const juce::String& setting, double value);
 
     class AnalysisJob;
     std::unique_ptr<AnalysisJob> job;
@@ -110,6 +132,16 @@ private:
     // Bus de batería: compresión suave y sala corta, como en una mezcla real
     DrumBus bus;
     double demoSecondsPlayed = 0.0;
+
+    // El agente trabaja en su propio hilo, unido al plugin por un puente que se corta al cerrarlo
+    // (cerrar el plugin nunca espera a una llamada en curso)
+    struct AgentLink;
+    std::shared_ptr<AgentLink> agentLink;
+    std::vector<ChatLine> chat;
+    bool drummerThinking = false;
+    juce::String agentKey;
+    agent::Usage agentUsage;
+    static juce::File agentKeyFile();
     double currentSampleRate = 44100.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrummerProcessor)

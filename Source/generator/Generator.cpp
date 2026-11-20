@@ -305,7 +305,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
     const bool tripletGrid = p.style == groove::Shuffle;
     const bool backbeatStyle = p.style == groove::Rock || p.style == groove::Pop || p.style == groove::HipHop || p.style == groove::Shuffle;
     // Con complejidad baja o media, el patrón de manual; con mucha (o en funk y latino), grooves del dataset
-    const bool basic = backbeatStyle && p.complexity < 0.7f;
+    const bool basic = backbeatStyle && p.complexity < 0.85f;
 
     // Un groove (y compás de arranque) por tipo de sección, elegido con su nivel medio
     struct Choice { const groove::Groove* groove; int start; };

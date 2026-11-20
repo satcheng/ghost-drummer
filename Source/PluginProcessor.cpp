@@ -4,6 +4,12 @@
 #include "analysis/Structure.h"
 #include "export/MidiExport.h"
 #include <BinaryData.h>
+#include <map>
+#include <mutex>
+#include <thread>
+#if JUCE_MAC || JUCE_LINUX
+ #include <sys/stat.h>
+#endif
 
 namespace
 {
@@ -137,6 +143,53 @@ private:
 };
 
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Puente entre el agente (en su hilo) y el plugin (en el de mensajes). Cada herramienta se
+// ejecuta en el hilo de mensajes, como si el músico moviera el control; si el plugin ya se ha
+// cerrado, devuelve un error en vez de esperar.
+struct DrummerProcessor::AgentLink : agent::Controls, std::enable_shared_from_this<AgentLink>
+{
+    std::mutex mutex;
+    DrummerProcessor* owner = nullptr;
+    std::unique_ptr<agent::Conversation> conversation;
+
+    template <typename Fn>
+    juce::String onMessageThread (Fn&& fn)
+    {
+        auto self = shared_from_this();
+        auto done = std::make_shared<juce::WaitableEvent>();
+        auto result = std::make_shared<juce::String>();
+        juce::MessageManager::callAsync ([self, done, result, fn]
+        {
+            {
+                std::lock_guard<std::mutex> lock (self->mutex);
+                *result = self->owner != nullptr ? fn (*self->owner) : juce::String::fromUTF8 ("El plugin se ha cerrado.");
+            }
+            done->signal();
+        });
+        return done->wait (5000) ? *result : juce::String::fromUTF8 ("El plugin no responde.");
+    }
+
+    juce::var describeSong() override
+    {
+        auto song = std::make_shared<juce::var>();
+        onMessageThread ([song] (DrummerProcessor& p) { *song = p.describeSongForAgent(); return juce::String(); });
+        return *song;
+    }
+    juce::String setStyle (const juce::String& style) override
+    {
+        return onMessageThread ([style] (DrummerProcessor& p) { return p.setStyleForAgent (style); });
+    }
+    juce::String setParameter (const juce::String& name, double value) override
+    {
+        return onMessageThread ([name, value] (DrummerProcessor& p) { return p.setParameterForAgent (name, value); });
+    }
+    juce::String setSection (int section, const juce::String& setting, double value) override
+    {
+        return onMessageThread ([section, setting, value] (DrummerProcessor& p) { return p.setSectionForAgent (section, setting, value); });
+    }
+};
+
 DrummerProcessor::DrummerProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       params (*this, nullptr, "deGuevaraDrummer", createLayout())
@@ -145,6 +198,11 @@ DrummerProcessor::DrummerProcessor()
         params.addParameterListener (*p, this);
     volumeDb = params.getRawParameterValue (id::volume);
     room = params.getRawParameterValue (id::room);
+
+    agentLink = std::make_shared<AgentLink>();
+    agentLink->owner = this;
+    agentLink->conversation = std::make_unique<agent::Conversation> (*agentLink, agent::httpTransport());
+    agentKey = agentKeyFile().loadFileAsString().trim();
 
     missingSamples = sampler.loadKit (embeddedSample);
     jassert (missingSamples.isEmpty());
@@ -155,6 +213,11 @@ DrummerProcessor::DrummerProcessor()
 
 DrummerProcessor::~DrummerProcessor()
 {
+    {
+        // Corta el puente: una llamada del agente en curso termina sin tocar el plugin
+        std::lock_guard<std::mutex> lock (agentLink->mutex);
+        agentLink->owner = nullptr;
+    }
     *alive = false;
     alive.reset();
     job.reset();
@@ -299,6 +362,158 @@ void DrummerProcessor::setSectionCrash (int section, bool on)
         analysis.sections[(size_t) section].crash = on;
         regenerate (false);
     }
+}
+
+void DrummerProcessor::setSectionIntensity (int section, float offset)
+{
+    if (juce::isPositiveAndBelow (section, (int) analysis.sections.size()))
+    {
+        analysis.sections[(size_t) section].intensityOffset = juce::jlimit (-0.5f, 0.5f, offset);
+        regenerate (false);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// El batería con el que se habla
+juce::File DrummerProcessor::agentKeyFile()
+{
+    return licensing::LicenseState::file().getSiblingFile ("anthropic-key.txt");
+}
+
+void DrummerProcessor::setAgentKey (const juce::String& key)
+{
+    agentKey = key.trim();
+    auto f = agentKeyFile();
+    f.getParentDirectory().createDirectory();
+    if (agentKey.isEmpty())
+        f.deleteFile();
+    else if (f.replaceWithText (agentKey))
+    {
+       #if JUCE_MAC || JUCE_LINUX
+        ::chmod (f.getFullPathName().toRawUTF8(), 0600); // solo lo lee el usuario
+       #endif
+    }
+    sendChangeMessage();
+}
+
+void DrummerProcessor::askDrummer (const juce::String& message)
+{
+    const auto text = message.trim();
+    if (drummerThinking || text.isEmpty())
+        return;
+    chat.push_back ({ false, text });
+    if (agentKey.isEmpty())
+    {
+        chat.push_back ({ true, juce::String::fromUTF8 ("Para hablar conmigo hace falta una clave de la API de Anthropic.") });
+        sendChangeMessage();
+        return;
+    }
+    drummerThinking = true;
+    sendChangeMessage();
+
+    agent::Config config;
+    config.apiKey = agentKey;
+    config.baseUrl = DG_AGENT_URL;
+    std::thread ([link = agentLink, config, text]
+    {
+        juce::String error;
+        const auto reply = link->conversation->send (text, config, error);
+        const auto usage = link->conversation->usage();
+        juce::MessageManager::callAsync ([link, reply, error, usage]
+        {
+            std::lock_guard<std::mutex> lock (link->mutex);
+            if (auto* p = link->owner)
+            {
+                p->chat.push_back ({ true, error.isNotEmpty() ? error : reply });
+                p->drummerThinking = false;
+                p->agentUsage = usage;
+                p->sendChangeMessage();
+            }
+        });
+    }).detach();
+}
+
+juce::var DrummerProcessor::describeSongForAgent() const
+{
+    auto* song = new juce::DynamicObject();
+    song->setProperty ("tempo_bpm", analysis.bpm);
+    song->setProperty ("compases", analysis.numBars);
+    song->setProperty ("toma", analysis.fileName);
+    song->setProperty ("desfase_de_la_toma_ms", analysis.timingOffsetMs);
+
+    const auto p = currentParams();
+    auto* globals = new juce::DynamicObject();
+    globals->setProperty ("style", groove::styleNames[(size_t) p.style]);
+    globals->setProperty ("intensity", p.intensity);
+    globals->setProperty ("complexity", p.complexity);
+    globals->setProperty ("feel", p.feelMs);
+    globals->setProperty ("humanize", p.humanize);
+    globals->setProperty ("follow", p.followAccents);
+    globals->setProperty ("room", room->load());
+    globals->setProperty ("volume", volumeDb->load());
+    song->setProperty ("ajustes", juce::var (globals));
+
+    juce::Array<juce::var> sections;
+    for (size_t i = 0; i < analysis.sections.size(); ++i)
+    {
+        const auto& s = analysis.sections[i];
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("indice", (int) i);
+        o->setProperty ("compases", juce::String (s.firstBar + 1) + "-" + juce::String (s.firstBar + s.numBars));
+        o->setProperty ("papel", roleName (s.role));
+        o->setProperty ("letra", analysis.letterFor (s));
+        o->setProperty ("energia", juce::roundToInt (s.energy * 100.0f));
+        o->setProperty ("fill", s.fill);
+        o->setProperty ("crash", s.crash);
+        o->setProperty ("intensity", s.intensityOffset);
+        sections.add (juce::var (o));
+    }
+    song->setProperty ("secciones", sections);
+    if (analysis.sections.empty())
+        song->setProperty ("aviso", juce::String::fromUTF8 ("Todavía no hay toma analizada: el músico tiene que cargar un audio y pulsar Analizar."));
+    return juce::var (song);
+}
+
+juce::String DrummerProcessor::setStyleForAgent (const juce::String& style)
+{
+    for (int i = 0; i < groove::NumStyles; ++i)
+        if (style.equalsIgnoreCase (groove::styleNames[(size_t) i]))
+        {
+            auto* p = params.getParameter (id::style);
+            p->setValueNotifyingHost (p->convertTo0to1 ((float) i));
+            return {};
+        }
+    return "Estilo desconocido: " + style;
+}
+
+juce::String DrummerProcessor::setParameterForAgent (const juce::String& name, double value)
+{
+    static const std::map<juce::String, juce::String> ids {
+        { "intensity", id::intensity }, { "complexity", id::complexity }, { "feel", id::feel }, { "humanize", id::humanize },
+        { "follow", id::follow }, { "room", id::room }, { "volume", id::volume } };
+    auto it = ids.find (name);
+    if (it == ids.end())
+        return juce::String::fromUTF8 ("Parámetro desconocido: ") + name;
+    auto* p = dynamic_cast<juce::RangedAudioParameter*> (params.getParameter (it->second));
+    const auto range = p->getNormalisableRange();
+    p->setValueNotifyingHost (p->convertTo0to1 (juce::jlimit (range.start, range.end, (float) value)));
+    return {};
+}
+
+juce::String DrummerProcessor::setSectionForAgent (int section, const juce::String& setting, double value)
+{
+    if (! juce::isPositiveAndBelow (section, (int) analysis.sections.size()))
+        return juce::String::fromUTF8 ("No existe la sección ") + juce::String (section) + juce::String::fromUTF8 (" (hay ")
+               + juce::String ((int) analysis.sections.size()) + ")";
+    if (setting == "fill")
+        setSectionFill (section, value > 0.5);
+    else if (setting == "crash")
+        setSectionCrash (section, value > 0.5);
+    else if (setting == "intensity")
+        setSectionIntensity (section, (float) value);
+    else
+        return "Ajuste desconocido: " + setting;
+    return {};
 }
 
 generator::Params DrummerProcessor::currentParams() const

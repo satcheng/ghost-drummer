@@ -32,13 +32,15 @@ if(EXISTS ${LICENSE_KEY_FILE})
 else()
     set(DG_LICENSE_PUBLIC_KEY "")
 endif()
+set(DG_AGENT_URL "https://api.anthropic.com" CACHE STRING "Servicio del batería conversacional: la API de Anthropic o el servidor propio que mide el gasto")
 set(DG_BUY_URL "" CACHE STRING "Página de compra que abre el botón «Comprar licencia» (vacío: sin botón)")
 
 # Lógica sin interfaz: la comparten el plugin y los tests
 set(CORE_SOURCES
     Source/analysis/AudioAnalyzer.cpp
     Source/analysis/Structure.cpp
-    Source/generator/Generator.cpp)
+    Source/generator/Generator.cpp
+    Source/agent/DrummerAgent.cpp)
 
 # Kit y biblioteca de grooves embebidos en el plugin
 file(GLOB KIT_SAMPLES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Resources/kit/*.flac")
@@ -48,7 +50,8 @@ target_sources(DeGuevaraDrummer PRIVATE
     ${CORE_SOURCES}
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/ui/SongView.cpp)
+    Source/ui/SongView.cpp
+    Source/ui/AgentPanel.cpp)
 
 target_include_directories(DeGuevaraDrummer PRIVATE Source)
 
@@ -57,7 +60,8 @@ target_compile_definitions(DeGuevaraDrummer PUBLIC
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
     DG_LICENSE_PUBLIC_KEY="${DG_LICENSE_PUBLIC_KEY}"
-    DG_BUY_URL="${DG_BUY_URL}")
+    DG_BUY_URL="${DG_BUY_URL}"
+    DG_AGENT_URL="${DG_AGENT_URL}")
 
 target_link_libraries(DeGuevaraDrummer
     PRIVATE
@@ -103,7 +107,8 @@ target_sources(Tests PRIVATE
     Tests/GeneratorTests.cpp
     Tests/LicenseTests.cpp
     Tests/SamplerTests.cpp
-    Tests/MixTests.cpp)
+    Tests/MixTests.cpp
+    Tests/AgentTests.cpp)
 target_include_directories(Tests PRIVATE Source Tests)
 target_compile_definitions(Tests PRIVATE
     JUCE_WEB_BROWSER=0
@@ -122,6 +127,7 @@ if(DG_BUILD_TOOLS)
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
         Source/ui/SongView.cpp
+        Source/ui/AgentPanel.cpp
         tools/Render.cpp)
     target_include_directories(Render PRIVATE Source)
     target_compile_definitions(Render PRIVATE
@@ -129,7 +135,8 @@ if(DG_BUILD_TOOLS)
         JucePlugin_Name="deGuevara Drummer"
         JUCE_MODAL_LOOPS_PERMITTED=1
         DG_LICENSE_PUBLIC_KEY="${DG_LICENSE_PUBLIC_KEY}"
-        DG_BUY_URL="${DG_BUY_URL}")
+        DG_BUY_URL="${DG_BUY_URL}"
+    DG_AGENT_URL="${DG_AGENT_URL}")
     target_link_libraries(Render PRIVATE DrummerData juce::juce_cryptography juce::juce_audio_utils juce::juce_dsp
                                  PUBLIC juce::juce_recommended_config_flags)
 endif()

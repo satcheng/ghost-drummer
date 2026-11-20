@@ -4,7 +4,7 @@
 #include "groove/GrooveLibrary.h"
 
 // Genera la interpretación completa a partir del análisis:
-// - Rock, pop, hip-hop y shuffle con complejidad < 0.7: un 4/4 de manual que se mantiene en
+// - Rock, pop, hip-hop y shuffle con complejidad < 0.85: un 4/4 de manual que se mantiene en
 //   toda la sección, con un adorno fijo cada 4 compases.
 // - Resto: un groove real del dataset por tipo de sección (dos compases en bucle), elegido
 //   por estilo, intensidad (energía de la sección) y complejidad.

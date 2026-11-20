@@ -90,7 +90,7 @@ public:
         current.reset();
     }
 
-private:
+    // Fichero de la licencia en este ordenador (la carpeta guarda también otros datos del usuario)
     static juce::File file()
     {
         auto base = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
@@ -99,6 +99,8 @@ private:
        #endif
         return base.getChildFile ("deGuevara").getChildFile ("Drummer").getChildFile ("license.txt");
     }
+
+private:
 
     void load()
     {

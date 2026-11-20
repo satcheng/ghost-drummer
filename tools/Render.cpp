@@ -10,6 +10,7 @@
 #include "PluginProcessor.h"
 #include "export/MidiExport.h"
 #include "analysis/Structure.h"
+#include "ui/AgentPanel.h"
 
 namespace
 {
@@ -162,7 +163,14 @@ int main (int argc, char* argv[])
     midi.clear();
     proc->processBlock (b, midi);
     std::unique_ptr<juce::AudioProcessorEditor> editor (proc->createEditor());
-    editor->setSize (1180, 760);
+    editor->setSize (1280, 760);
+    if (std::getenv ("DG_AGENT_PANEL") != nullptr) // captura con la conversación abierta
+        for (auto* c : editor->getChildren())
+            if (auto* panel = dynamic_cast<AgentPanel*> (c))
+            {
+                panel->setVisible (true);
+                panel->toFront (false);
+            }
     pump (200);
     auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
     auto png = outDir.getChildFile ("panel.png");
