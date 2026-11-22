@@ -188,7 +188,11 @@ struct DrummerProcessor::AgentLink : agent::Controls, std::enable_shared_from_th
 };
 
 DrummerProcessor::DrummerProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+    // Entrada de sidechain opcional (desactivada por defecto): lo que el músico le manda desde
+    // Ableton (guitarra, grupo o master) para que el plugin escuche la canción sin exportarla
+    : AudioProcessor (BusesProperties()
+                          .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       params (*this, nullptr, "deGuevaraDrummer", createLayout())
 {
     for (auto* p : { &id::style, &id::intensity, &id::complexity, &id::feel, &id::humanize, &id::follow, &id::startBar })
@@ -231,12 +235,27 @@ void DrummerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 bool DrummerProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
-    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
+    const auto in = layouts.getMainInputChannelSet();
+    const bool inputOk = in.isDisabled() || in == juce::AudioChannelSet::stereo() || in == juce::AudioChannelSet::mono();
+    return inputOk && (out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono());
 }
 
 void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+
+    // Sidechain: comparte canales con la salida, así que se lee antes de limpiar el búfer
+    {
+        float peak = 0.0f;
+        if (getBus (true, 0) != nullptr && getBus (true, 0)->isEnabled())
+        {
+            const auto in = getBusBuffer (buffer, true, 0);
+            for (int ch = 0; ch < in.getNumChannels(); ++ch)
+                peak = juce::jmax (peak, in.getMagnitude (ch, 0, in.getNumSamples()));
+        }
+        // Nivel con caída lenta para el indicador de la interfaz
+        sidechainLevel.store (juce::jmax (peak, sidechainLevel.load() * 0.9f));
+    }
     buffer.clear();
     const int numSamples = buffer.getNumSamples();
 

@@ -80,6 +80,9 @@ public:
 
     juce::StringArray missingSamples;
 
+    // Pico reciente de lo que entra por el sidechain (0 si no llega nada o está desactivado)
+    std::atomic<float> sidechainLevel { 0.0f };
+
     // ---- El batería con el que se habla (todo desde el hilo de mensajes) ----
     struct ChatLine
     {

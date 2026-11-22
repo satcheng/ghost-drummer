@@ -607,6 +607,11 @@ juce::String DrummerEditor::hostStatus() const
         return juce::String::fromUTF8 ("Sin transporte del DAW · 120 BPM");
     auto s = juce::String (juce::String::fromUTF8 ("Sincronizado con Ableton · ")) + juce::String (h.bpm.load(), 1) + juce::String::fromUTF8 (" BPM · ")
            + juce::String (h.numerator.load()) + "/" + juce::String (h.denominator.load());
+    // Prueba del sidechain (issue #11): si llega sonido, se dice y con qué nivel
+    const float side = proc.sidechainLevel.load();
+    if (side > 0.001f)
+        s = juce::String::fromUTF8 ("Oyendo el sidechain · ")
+            + juce::String (juce::roundToInt (juce::Decibels::gainToDecibels (side))) + " dB";
     const auto& a = proc.getAnalysis();
     if (a.isValid() && std::abs (a.bpm - h.bpm.load()) > 0.05)
         s = "El tempo ha cambiado (" + juce::String (a.bpm, 1) + juce::String::fromUTF8 (" → ") + juce::String (h.bpm.load(), 1) + " BPM): pulsa Analizar";
