@@ -157,6 +157,36 @@ public:
             expect (chat.send ("algo", config, error).isNotEmpty());
             expectEquals (chat.history().size(), 2);
         }
+
+        beginTest ("Cerrar el plugin corta la petición en curso sin esperarla");
+        {
+            // Un servidor local que acepta la conexión y nunca responde
+            juce::StreamingSocket server;
+            expect (server.createListener (0, "127.0.0.1"));
+
+            FakeControls controls;
+            agent::Conversation chat (controls, agent::httpTransport());
+            agent::Config local = config;
+            local.baseUrl = "http://127.0.0.1:" + juce::String (server.getBoundPort());
+
+            std::atomic<bool> answered { false };
+            auto worker = std::make_unique<agent::Worker> (chat);
+            expect (worker->start ("Hola", local, [&] (const juce::String&, const juce::String&, agent::Usage) { answered = true; }));
+
+            // La petición ha llegado y espera respuesta
+            expect (server.waitUntilReady (true, 5000) == 1, "la petición llega al servidor");
+            std::unique_ptr<juce::StreamingSocket> connection (server.waitForNextConnection());
+            expect (connection != nullptr);
+            juce::Thread::sleep (200);
+
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            worker.reset();
+            const auto elapsed = juce::Time::getMillisecondCounterHiRes() - t0;
+            expect (elapsed < 500.0, "el destructor vuelve enseguida (" + juce::String (elapsed, 0) + " ms)");
+
+            juce::Thread::sleep (100);
+            expect (! answered, "no avisa con la respuesta después de cerrar");
+        }
     }
 };
 

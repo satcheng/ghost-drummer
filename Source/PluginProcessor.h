@@ -129,10 +129,11 @@ private:
     // Bus de batería: compresión suave y sala corta, como en una mezcla real
     DrumBus bus;
 
-    // El agente trabaja en su propio hilo, unido al plugin por un puente que se corta al cerrarlo
-    // (cerrar el plugin nunca espera a una llamada en curso)
+    // El agente trabaja en su propio hilo, unido al plugin por un puente que se corta al cerrarlo.
+    // Cerrar el plugin corta la petición en curso y espera a que el hilo termine (poco tiempo).
     struct AgentLink;
     std::shared_ptr<AgentLink> agentLink;
+    std::unique_ptr<agent::Worker> agentWorker;
     std::vector<ChatLine> chat;
     bool drummerThinking = false;
     juce::String agentKey;
