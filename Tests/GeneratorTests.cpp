@@ -128,6 +128,29 @@ public:
         if (p4.hits.size() == p1.hits.size())
             expectWithinAbsoluteError (p4.hits[0].beat - p1.hits[0].beat, 0.020 * 100.0 / 60.0, 1.0e-6);
 
+        beginTest (juce::String::fromUTF8 ("Toma por delante y feel delante: el primer golpe suena al dar a play en el compás de la toma"));
+        {
+            auto aEarly = makeAnalysis();
+            aEarly.timingOffsetMs = -15.0f;
+            aEarly.sections[0].crash = true;
+            auto pEarly = p;
+            pEarly.feelMs = -10.0f;
+            const auto perf = generator::generate (aEarly, lib, pEarly);
+            const double origin = pEarly.firstBar * 4.0;
+            expect (! perf.hits.empty());
+            for (auto& h : perf.hits)
+                expectGreaterOrEqual (h.beat, origin, juce::String::fromUTF8 ("ningún golpe antes del compás de la toma"));
+            // Lo que toca processBlock al arrancar en el compás de la toma
+            bool crash = false, kick = false;
+            for (auto i = perf.firstHitAtOrAfter (origin); i < perf.hits.size() && perf.hits[i].beat < origin + 0.05; ++i)
+            {
+                crash = crash || perf.hits[i].piece == kit::Crash;
+                kick = kick || perf.hits[i].piece == kit::Kick;
+            }
+            expect (crash, juce::String::fromUTF8 ("suena el crash del compás 1"));
+            expect (kick, juce::String::fromUTF8 ("suena el bombo del compás 1"));
+        }
+
         beginTest ("Más intensidad, más fuerte");
         auto avgVel = [] (const Performance& perf)
         {
