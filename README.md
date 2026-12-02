@@ -2,7 +2,7 @@
 
 A virtual drummer for Ableton Live that listens to your song and plays along to it.
 
-Drop in a take (or a bounce of the whole song) and the plugin analyses it: where the accents fall, how the energy moves, and how the song is built (intro, verse, chorus, bridge, outro). Then it plays a drum part that follows the take: the kick locks to the low-end accents, repeated sections sound the same, fills and crashes land at the section changes, and the feel comes from real drummers.
+Route your take into its sidechain, play the song once, and the plugin analyses what it heard: where the accents fall, how the energy moves, and how the song is built (intro, verse, chorus, bridge, outro). Then it plays a drum part that follows the take: the kick locks to the low-end accents, repeated sections sound the same, fills and crashes land at the section changes, and the feel comes from real drummers.
 
 VST3 + AU instrument for macOS, built in C++ with JUCE 8.
 
@@ -11,22 +11,17 @@ The interface is in English, or in Spanish when the system language is Spanish.
 ## How to use it
 1. Put the plugin on a MIDI track in Ableton.
 2. In the plugin's **Sidechain** selector, pick the track with your take (or the master). Play the song from bar 1: the plugin listens, and when you stop it analyses what it heard at Ableton's tempo. Playing only part of the song again doesn't throw away your changes; new bars or a new tempo trigger a new analysis.
-   You can also drag an audio file onto the panel, or click **Load audio**.
-3. Pick a style and set Intensity, Complexity, Feel, Humanize and Accents. Click a section to toggle its fill and crash.
-4. Press play: the drums play in sync. To edit them, drag **Drag MIDI to Ableton** onto a track with a Drum Rack.
+3. Press play: the drums play in sync. To edit them, drag **Drag MIDI to Ableton** onto a track with a Drum Rack.
 
-If the take doesn't start at bar 1, set **Starts at bar**.
-
-### Talk to the drummer
-**Talk to the drummer** opens a chat where you can ask for changes the way you would ask a drummer: *"calmer in the bridge"*, *"no fill before the chorus"*. It uses Claude through the Anthropic API with your own API key, which is stored only on your machine. The drummer acts through the same controls as the interface: style, global parameters, and per-section intensity, fill and crash.
+The panel only shows information: what the drummer is doing, the song it heard and the agent connection. Everything you change (style, intensity, feel, fills, crashes...) is asked for in a conversation with an AI agent through MCP (see the roadmap). The settings are also plugin parameters, so Ableton can automate them.
 
 ## How it works
 - **Analysis** (`Source/analysis/`): onsets per sixteenth note (spectral flux, full band and low end), plus energy and chroma per bar. Structure comes from a self-similarity matrix: Foote novelty, boundaries every 4 or 8 bars, A/B/C labels and a role for each part (intro, verse, chorus, bridge, outro).
 - **Generator** (`Source/generator/`, `Source/groove/`): real bars from the Groove MIDI Dataset, chosen by style, energy and complexity. Repeated sections play the same groove, the kick follows the take's low-end accents, and each section gets a crash on entry and a fill at the end. Humanize reuses the original drummer's microtiming.
 - **Sampler** (`Source/sampler/`): a 12-piece kit (Big Rusty Drums) with velocity layers, round robins and hi-hat choke, embedded in the plugin. It runs on the audio thread, so it never allocates or blocks.
 - **Mix** (`Source/mix/`): EQ, parallel compression and a convolution room.
-- **Control API** (`Source/control/`): the operations the chat (and the upcoming MCP server) can call: describe the song, set the style, a global setting or a section. A bridge runs each call on the message thread and disconnects when the plugin closes.
-- **Drummer agent** (`Source/agent/`): Claude API client with strict tools on top of the control API. Tool inputs are validated as untrusted, and only the last 12 messages are kept so the cost stays flat.
+- **Listening** (`Source/listen/`): what comes in through the sidechain is written at its place in the song, in mono at 22–24 kHz, without allocating on the audio thread. When the transport stops, new bars are analysed.
+- **Control API** (`Source/control/`): the operations the upcoming MCP server will call: describe the song, set the style, a global setting or a section. A bridge runs each call on the message thread and disconnects when the plugin closes.
 
 ## Build
 

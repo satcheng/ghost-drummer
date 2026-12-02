@@ -8,7 +8,6 @@
 #include "groove/GrooveLibrary.h"
 #include "sampler/DrumSampler.h"
 #include "mix/DrumBus.h"
-#include "agent/Session.h"
 #include "control/Controls.h"
 #include "listen/TakeRecorder.h"
 
@@ -113,8 +112,6 @@ public:
     juce::String setGlobal (const juce::String& name, double value) override;
     juce::String setSection (int section, const juce::String& setting, double value) override;
 
-    // El batería con el que se habla (hilo de mensajes)
-    agent::Session& getDrummer() { return *drummer; }
 
 private:
     void parameterChanged (const juce::String& id, float value) override;
@@ -149,9 +146,8 @@ private:
     // Bus de batería: compresión suave y sala corta, como en una mezcla real
     DrumBus bus;
 
-    // El chat llama a los controles desde su hilo, por un puente que se corta al cerrar el plugin
+    // Para llamar a los controles desde otro hilo (el MCP), por un puente que se corta al cerrar el plugin
     std::shared_ptr<control::Bridge> bridge;
-    std::unique_ptr<agent::Session> drummer;
     double currentSampleRate = 44100.0;
 
     TakeRecorder recorder;

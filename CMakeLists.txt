@@ -24,8 +24,6 @@ juce_add_plugin(DeGuevaraDrummer
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
     COPY_PLUGIN_AFTER_BUILD TRUE)
 
-set(DG_AGENT_URL "https://api.anthropic.com" CACHE STRING "Servicio del batería conversacional: la API de Anthropic o el servidor propio que mide el gasto")
-
 # Lógica sin interfaz: la comparten el plugin y los tests
 set(CORE_SOURCES
     Source/analysis/AudioAnalyzer.cpp
@@ -35,9 +33,7 @@ set(CORE_SOURCES
     Source/listen/TakeRecorder.cpp
     Source/i18n/Strings.cpp
     Source/i18n/Spanish.cpp
-    Source/control/Controls.cpp
-    Source/agent/DrummerAgent.cpp
-    Source/agent/Session.cpp)
+    Source/control/Controls.cpp)
 
 # Kit y biblioteca de grooves embebidos en el plugin
 file(GLOB KIT_SAMPLES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Resources/kit/*.flac")
@@ -48,16 +44,14 @@ target_sources(DeGuevaraDrummer PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginControls.cpp
     Source/PluginEditor.cpp
-    Source/ui/SongView.cpp
-    Source/ui/AgentPanel.cpp)
+    Source/ui/SongView.cpp)
 
 target_include_directories(DeGuevaraDrummer PRIVATE Source)
 
 target_compile_definitions(DeGuevaraDrummer PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0
-    DG_AGENT_URL="${DG_AGENT_URL}")
+    JUCE_VST3_CAN_REPLACE_VST2=0)
 
 target_link_libraries(DeGuevaraDrummer
     PRIVATE
@@ -96,7 +90,6 @@ target_sources(Tests PRIVATE
     Tests/GeneratorTests.cpp
     Tests/SamplerTests.cpp
     Tests/MixTests.cpp
-    Tests/AgentTests.cpp
     Tests/ControlTests.cpp
     Tests/I18nTests.cpp
     Tests/RecorderTests.cpp)
@@ -119,14 +112,12 @@ if(DG_BUILD_TOOLS)
         Source/PluginControls.cpp
         Source/PluginEditor.cpp
         Source/ui/SongView.cpp
-        Source/ui/AgentPanel.cpp
         tools/Render.cpp)
     target_include_directories(Render PRIVATE Source)
     target_compile_definitions(Render PRIVATE
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
         JucePlugin_Name="deGuevara Drummer"
-        JUCE_MODAL_LOOPS_PERMITTED=1
-        DG_AGENT_URL="${DG_AGENT_URL}")
+        JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(Render PRIVATE DrummerData juce::juce_audio_utils juce::juce_dsp
                                  PUBLIC juce::juce_recommended_config_flags)
 endif()

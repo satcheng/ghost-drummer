@@ -3,11 +3,13 @@
 #include "PluginProcessor.h"
 #include "ui/SongView.h"
 #include "ui/Theme.h"
-#include "ui/AgentPanel.h"
 #include "i18n/Strings.h"
 
+// Interfaz solo informativa: qué está haciendo el batería, la canción que ha escuchado y la
+// conexión con el agente. Todo lo que se cambia (estilo, intensidad, fills...) se pide desde una
+// conversación con un agente por MCP. Lo único que se toca es el MIDI para arrastrar a Ableton,
+// porque eso no lo puede hacer el agente.
 class DrummerEditor : public juce::AudioProcessorEditor,
-                      public juce::FileDragAndDropTarget,
                       public juce::DragAndDropContainer,
                       private juce::ChangeListener,
                       private juce::Timer
@@ -19,26 +21,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
 
-    bool isInterestedInFileDrag (const juce::StringArray& files) override;
-    void filesDropped (const juce::StringArray& files, int, int) override;
-
 private:
-    // Knob con nombre y valor debajo
-    struct Knob : juce::Component
-    {
-        Knob (juce::AudioProcessorValueTreeState& state, const juce::String& paramId, const juce::String& name);
-        void resized() override;
-        juce::Slider slider { juce::Slider::RotaryHorizontalVerticalDrag, juce::Slider::NoTextBox };
-        juce::Label name, value;
-        juce::AudioProcessorValueTreeState::SliderAttachment attachment;
-    };
-
-    // Interruptor redondo (fill, crash)
-    struct Switch : juce::ToggleButton
-    {
-        void paintButton (juce::Graphics&, bool, bool) override;
-    };
-
     // Botón que se arrastra a Ableton y suelta el .mid
     struct DragMidiButton : juce::Component
     {
@@ -55,42 +38,20 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void refreshSong();
-    void refreshSection();
-    void refreshPrimaryAction();
-    void showAgent (bool show);
-    void chooseFile();
+    void showMessage (const juce::String& text, int ticks);
     juce::String hostStatus() const;
 
     DrummerProcessor& proc;
     theme::LookAndFeel lnf;
-    juce::TooltipWindow tooltips { this, 500 };
 
-    juce::TextButton loadButton { i18n::tr ("Load audio") }, analyseButton { i18n::tr ("Analyse") }, variationButton { i18n::tr ("New variation") };
-    juce::TextButton agentButton { i18n::tr ("Talk to the drummer") };
     DragMidiButton dragButton { *this };
-    juce::Label fileLabel, infoLabel, startBarLabel;
-    juce::Slider startBar { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft };
-    juce::AudioProcessorValueTreeState::SliderAttachment startBarAttachment;
+    juce::Label fileLabel, infoLabel;
     SongView songView;
 
-    juce::OwnedArray<juce::TextButton> styleButtons;
-    std::unique_ptr<juce::ParameterAttachment> styleAttachment;
-    juce::OwnedArray<Knob> knobs;
-
-    int selectedSection = 0;
-    juce::Label sectionLetter, sectionName, sectionRange, grooveLabel, grooveValue, energyLabel, fillLabel, crashLabel;
-    Switch fillSwitch, crashSwitch;
-    float sectionEnergy = 0.0f;
-
-    AgentPanel agentPanel { proc.getDrummer() };
-    std::unique_ptr<juce::FileChooser> chooser;
     juce::String transientMessage, lastHostStatus;
     int transientTicks = 0;
 
-    static constexpr int minWidth = 1000, minHeight = 700, maxWidth = 1800, maxHeight = 1200;
-    static constexpr int agentWidth = 400, agentGap = 16;
-
-    juce::Rectangle<int> songPanel, stylePanel, sectionPanel, statusPill, energyBar;
+    juce::Rectangle<int> songPanel, agentPanel, statusPill;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrummerEditor)
 };

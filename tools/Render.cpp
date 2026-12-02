@@ -214,6 +214,7 @@ int main (int argc, char* argv[])
     {
         const int n = juce::jmin (block, len - pos);
         juce::AudioBuffer<float> b (2, n);
+        b.clear(); // la entrada (sidechain) comparte canales con la salida: en silencio, como en un host
         head.ppq = pos / rate * bpm / 60.0;
         midi.clear();
         proc->processBlock (b, midi);
@@ -252,14 +253,11 @@ int main (int argc, char* argv[])
     head.playing = true;
     head.ppq = (argc > 5 ? juce::String (argv[5]).getDoubleValue() - 1.0 : 6.0) * 4.0;
     juce::AudioBuffer<float> b (2, block);
+    b.clear();
     midi.clear();
     proc->processBlock (b, midi);
     std::unique_ptr<juce::AudioProcessorEditor> editor (proc->createEditor());
-    editor->setSize (1280, 760);
-    if (std::getenv ("DG_AGENT_PANEL") != nullptr) // captura con la conversación abierta, como al pulsar el botón
-        for (auto* c : editor->getChildren())
-            if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == i18n::tr ("Talk to the drummer"))
-                b->triggerClick();
+    editor->setSize (1100, 600);
     pump (200);
     if (std::getenv ("DG_BENCH") != nullptr) // coste de la interfaz mientras suena (pantalla Retina, x2)
     {
@@ -270,6 +268,7 @@ int main (int argc, char* argv[])
         {
             const auto before = editor->getLocalArea (songView, songView->getLocalBounds());
             head.ppq += 0.1;
+            b.clear();
             proc->processBlock (b, midi);
             pump (40); // el temporizador del editor mueve el cursor
 
