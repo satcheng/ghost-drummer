@@ -1,0 +1,47 @@
+#pragma once
+#include <juce_gui_basics/juce_gui_basics.h>
+#include "analysis/SongAnalysis.h"
+#include "core/Performance.h"
+
+// Vista de la canción: secciones (clicables), onda con acentos y cursor de
+// reproducción, energía por compás y un carril por grupo de piezas con lo que
+// toca la batería.
+class SongView : public juce::Component
+{
+public:
+    std::function<void (int)> onSectionSelected;
+
+    void setSong (const SongAnalysis* analysis, std::shared_ptr<const Performance> performance, int selectedSection);
+    void setPlayheadBeat (std::optional<double> beat); // en negras de Ableton; nullopt = oculto
+    void setEmptyMessage (const juce::String& message);
+
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+
+    static constexpr int labelWidth = 96;
+
+private:
+    struct Row
+    {
+        juce::String name;
+        int height;
+    };
+    juce::Rectangle<float> rowArea (int index) const;
+    float xForBar (double bar) const;              // compás relativo a la toma
+    int sectionAt (juce::Point<float> p) const;
+
+    void paintSections (juce::Graphics&, juce::Rectangle<float>);
+    void paintWave (juce::Graphics&, juce::Rectangle<float>);
+    void paintEnergy (juce::Graphics&, juce::Rectangle<float>);
+    void paintHits (juce::Graphics&, juce::Rectangle<float>, int row);
+
+    const SongAnalysis* analysis = nullptr;
+    std::shared_ptr<const Performance> performance;
+    int selected = -1;
+    std::optional<double> playheadBeat;
+    juce::String emptyMessage;
+
+    const std::vector<Row> rows { { "Secciones", 40 }, { "Toma", 110 }, { juce::String::fromUTF8 ("Energía"), 36 },
+                                  { juce::String::fromUTF8 ("Crash · toms"), 22 }, { "Platos", 22 }, { "Caja", 22 }, { "Bombo", 22 } };
+};
