@@ -138,7 +138,6 @@ int main (int argc, char* argv[])
     {
         // Como en Ableton: la toma entra por el sidechain mientras suena, y al parar se analiza sola
         juce::AudioProcessor::BusesLayout layout;
-        layout.inputBuses.add (juce::AudioChannelSet::disabled());
         layout.inputBuses.add (juce::AudioChannelSet::stereo());
         layout.outputBuses.add (juce::AudioChannelSet::stereo());
         if (! proc->setBusesLayout (layout))

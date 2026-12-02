@@ -36,6 +36,13 @@ public:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
+    // VST3: la entrada es un sidechain (kAux), no la principal
+    struct SidechainOnly : juce::VST3ClientExtensions
+    {
+        bool getPluginHasMainInput() const override { return false; }
+    } vst3Extensions;
+    juce::VST3ClientExtensions* getVST3ClientExtensions() override { return &vst3Extensions; }
+
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 

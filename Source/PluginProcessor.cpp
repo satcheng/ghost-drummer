@@ -149,9 +149,8 @@ private:
 // ---------------------------------------------------------------------------
 DrummerProcessor::DrummerProcessor()
     : AudioProcessor (BusesProperties()
-                          // Ableton solo deja elegir pista de sidechain en un bus auxiliar: el principal
-                          // existe porque el primero siempre lo es, y no se usa
-                          .withInput ("Input", juce::AudioChannelSet::stereo(), false)
+                          // Una sola entrada: el sidechain. En VST3 se marca como auxiliar
+                          // (getVST3ClientExtensions); si fuera la principal, Live no le manda audio
                           .withInput ("Sidechain", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       params (*this, nullptr, "deGuevaraDrummer", createLayout())
@@ -203,9 +202,9 @@ bool DrummerProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     {
         return set == juce::AudioChannelSet::stereo() || set == juce::AudioChannelSet::mono() || (canBeOff && set.isDisabled());
     };
-    if (! monoOrStereo (layouts.getMainOutputChannelSet(), false) || layouts.inputBuses.size() != 2)
+    if (! monoOrStereo (layouts.getMainOutputChannelSet(), false) || layouts.inputBuses.size() != 1)
         return false;
-    return monoOrStereo (layouts.getChannelSet (true, 0), true) && monoOrStereo (layouts.getChannelSet (true, 1), true);
+    return monoOrStereo (layouts.getChannelSet (true, 0), true);
 }
 
 void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -239,12 +238,12 @@ void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     // Escucha lo que entra por el sidechain, en su sitio de la canción (antes de borrar el buffer,
     // que comparte canales con la entrada)
     {
-        auto* side = getBus (true, 1);
+        auto* side = getBus (true, 0);
         const int channels = side != nullptr && side->isEnabled() ? side->getNumberOfChannels() : 0;
         sidechain.channels = channels;
         if (channels > 0)
         {
-            const auto in = getBusBuffer (buffer, true, 1);
+            const auto in = getBusBuffer (buffer, true, 0);
             sidechain.peak = juce::jmax (sidechain.peak.load(), in.getMagnitude (0, numSamples));
             if (isPlaying && ppq && *ppq >= 0.0 && bpm > 0.0)
                 recorder.write (in, (int64_t) std::llround (*ppq * 60.0 / bpm * currentSampleRate), bpm);
