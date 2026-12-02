@@ -97,6 +97,7 @@ countries: es mx ar co cl pe ve uy ec bo py cr pa do gt hn sv ni cu pr
 "Behind +%1 ms" = "Detrás +%1 ms"
 "Ahead %1 ms" = "Delante %1 ms"
 "Silent" = "Silencio"
+"Click a section, or use the arrow keys, to edit its fill and crash" = "Pulsa una sección, o usa las flechas, para cambiar su fill y su crash"
 "Intro" = "Intro"
 "Verse" = "Estrofa"
 "Chorus" = "Estribillo"

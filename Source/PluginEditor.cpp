@@ -80,15 +80,26 @@ void DrummerEditor::Switch::paintButton (juce::Graphics& g, bool over, bool)
 void DrummerEditor::DragMidiButton::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat().reduced (1.0f);
+    // Con batería lista es la acción principal (relleno); antes, un hueco punteado y apagado
     const bool ready = editor.proc.getPerformance() != nullptr && ! editor.proc.getPerformance()->hits.empty();
-    const auto c = ready ? theme::accent : theme::muted;
-    juce::Path border;
-    border.addRoundedRectangle (r, 8.0f);
-    juce::Path dashed;
-    const float dashes[] { 5.0f, 3.0f };
-    juce::PathStrokeType (1.2f).createDashedStroke (dashed, border, dashes, 2);
+    auto c = theme::muted;
+    if (ready)
+    {
+        g.setColour (isMouseOver() ? theme::accent.brighter (0.1f) : theme::accent);
+        g.fillRoundedRectangle (r, 8.0f);
+        c = theme::onAccent;
+    }
+    else
+    {
+        juce::Path border;
+        border.addRoundedRectangle (r, 8.0f);
+        juce::Path dashed;
+        const float dashes[] { 5.0f, 3.0f };
+        juce::PathStrokeType (1.2f).createDashedStroke (dashed, border, dashes, 2);
+        g.setColour (c);
+        g.fillPath (dashed);
+    }
     g.setColour (c);
-    g.fillPath (dashed);
 
     auto content = r.reduced (14.0f, 0.0f);
     auto icon = content.removeFromLeft (16.0f).withSizeKeepingCentre (16.0f, 16.0f);
@@ -144,8 +155,6 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
     addAndMakeVisible (dragButton);
     loadButton.onClick = [this] { chooseFile(); };
     loadButton.setTooltip (i18n::tr ("Choose the take or a bounce of the song, exported from bar 1"));
-    analyseButton.setColour (juce::TextButton::buttonColourId, theme::accent);
-    analyseButton.setColour (juce::TextButton::textColourOffId, theme::onAccent);
     analyseButton.setTooltip (i18n::tr ("Analyse the take again at Ableton's current tempo"));
     analyseButton.onClick = [this]
     {
@@ -155,13 +164,13 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
             chooseFile();
     };
     agentButton.setClickingTogglesState (true);
+    // Abierto se marca sin naranja: el naranja queda para la acción principal
+    agentButton.setColour (juce::TextButton::buttonOnColourId, theme::buttonEdge);
+    agentButton.setColour (juce::TextButton::textColourOnId, theme::accent);
     agentButton.setTooltip (i18n::tr ("Ask for changes like you would ask a drummer: \"calmer in the bridge\", \"no fill before the chorus\"..."));
-    agentButton.onClick = [this]
-    {
-        agentPanel.setVisible (agentButton.getToggleState());
-        agentPanel.toFront (true);
-    };
+    agentButton.onClick = [this] { showAgent (agentButton.getToggleState()); };
     agentPanel.onClose = [this] { agentButton.setToggleState (false, juce::sendNotification); };
+    agentPanel.setTitle (i18n::tr ("Talk to the drummer"));
     addAndMakeVisible (agentButton);
     addChildComponent (agentPanel);
     variationButton.setTooltip (i18n::tr ("Same settings, different grooves and fills"));
@@ -235,11 +244,20 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
     fillSwitch.onClick = [this] { proc.setSectionFill (selectedSection, fillSwitch.getToggleState()); };
     crashSwitch.onClick = [this] { proc.setSectionCrash (selectedSection, crashSwitch.getToggleState()); };
 
+    // Accesibilidad: nombres para VoiceOver y orden de tabulación de arriba abajo
+    dragButton.setTitle (i18n::tr ("Drag MIDI to Ableton"));
+    dragButton.setDescription (i18n::tr ("Drag it onto a MIDI track in Ableton, at the bar where the take starts"));
+    songView.setTitle (i18n::tr ("Sections"));
+    songView.setDescription (i18n::tr ("Click a section, or use the arrow keys, to edit its fill and crash"));
+    songView.setWantsKeyboardFocus (true);
+    startBar.setTitle (i18n::tr ("Starts at bar"));
+    setFocusContainerType (FocusContainerType::keyboardFocusContainer);
+
     proc.addChangeListener (this);
     refreshSong();
 
     setResizable (true, true);
-    setResizeLimits (1000, 700, 1800, 1200);
+    setResizeLimits (minWidth, minHeight, maxWidth, maxHeight);
     setSize (1280, 760);
     startTimerHz (30);
 }
@@ -346,21 +364,26 @@ void DrummerEditor::resized()
     auto r = getLocalBounds().reduced (20);
 
     // Cabecera
+    constexpr int controlHeight = 40;
     auto header = r.removeFromTop (48);
     header.removeFromLeft (300);
-    dragButton.setBounds (header.removeFromRight (230).withSizeKeepingCentre (230, 44));
+    dragButton.setBounds (header.removeFromRight (230).withSizeKeepingCentre (230, controlHeight));
     header.removeFromRight (8);
-    analyseButton.setBounds (header.removeFromRight (100).withSizeKeepingCentre (100, 44));
+    analyseButton.setBounds (header.removeFromRight (110).withSizeKeepingCentre (110, controlHeight));
     header.removeFromRight (8);
-    loadButton.setBounds (header.removeFromRight (120).withSizeKeepingCentre (120, 44));
+    loadButton.setBounds (header.removeFromRight (120).withSizeKeepingCentre (120, controlHeight));
     header.removeFromRight (8);
-    agentButton.setBounds (header.removeFromRight (180).withSizeKeepingCentre (180, 36));
+    agentButton.setBounds (header.removeFromRight (180).withSizeKeepingCentre (180, controlHeight));
     header.removeFromRight (12);
-    statusPill = header.withSizeKeepingCentre (header.getWidth(), 36);
+    statusPill = header.withSizeKeepingCentre (header.getWidth(), controlHeight);
     r.removeFromTop (16);
 
-    // Conversación con el batería: panel lateral por encima del resto
-    agentPanel.setBounds (r.withLeft (r.getRight() - 420));
+    // Conversación con el batería: columna a la derecha; el resto se queda con lo que sobra
+    if (agentPanel.isVisible())
+    {
+        agentPanel.setBounds (r.removeFromRight (agentWidth));
+        r.removeFromRight (agentGap);
+    }
 
     // Panel de canción
     songPanel = r.removeFromTop (392);
@@ -424,6 +447,33 @@ void DrummerEditor::changeListenerCallback (juce::ChangeBroadcaster*)
     refreshSong();
 }
 
+void DrummerEditor::refreshPrimaryAction()
+{
+    // Destaca lo siguiente que hay que hacer: analizar (sin toma o con otro tempo) o arrastrar el MIDI
+    const auto& a = proc.getAnalysis();
+    const bool needsAnalysis = ! a.isValid() || std::abs (a.bpm - proc.host.bpm.load()) > 0.05;
+    analyseButton.setColour (juce::TextButton::buttonColourId, needsAnalysis ? theme::accent : theme::button);
+    analyseButton.setColour (juce::TextButton::textColourOffId, needsAnalysis ? theme::onAccent : theme::text);
+    dragButton.repaint();
+}
+
+void DrummerEditor::showAgent (bool show)
+{
+    if (agentPanel.isVisible() == show)
+        return;
+    // La ventana crece para el chat en vez de taparle sitio al panel
+    const int extra = show ? agentWidth + agentGap : -(agentWidth + agentGap);
+    agentPanel.setVisible (show);
+    if (show)
+        setResizeLimits (minWidth + agentWidth + agentGap, minHeight, maxWidth + agentWidth + agentGap, maxHeight);
+    setSize (getWidth() + extra, getHeight());
+    if (! show)
+        setResizeLimits (minWidth, minHeight, maxWidth, maxHeight);
+    resized();
+    if (show)
+        agentPanel.grabKeyboardFocus();
+}
+
 void DrummerEditor::refreshSong()
 {
     const auto& a = proc.getAnalysis();
@@ -452,7 +502,7 @@ void DrummerEditor::refreshSong()
         infoLabel.setText ({}, juce::dontSendNotification);
     }
     refreshSection();
-    dragButton.repaint();
+    refreshPrimaryAction();
     repaint();
 }
 
@@ -505,6 +555,7 @@ void DrummerEditor::timerCallback()
     {
         lastHostStatus = s;
         repaint (statusPill);
+        refreshPrimaryAction();
     }
 }
 

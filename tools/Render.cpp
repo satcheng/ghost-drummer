@@ -10,7 +10,6 @@
 #include "PluginProcessor.h"
 #include "export/MidiExport.h"
 #include "analysis/Structure.h"
-#include "ui/AgentPanel.h"
 #include "i18n/Strings.h"
 #include "mix/DrumBus.h"
 #include "ui/SongView.h"
@@ -220,13 +219,10 @@ int main (int argc, char* argv[])
     proc->processBlock (b, midi);
     std::unique_ptr<juce::AudioProcessorEditor> editor (proc->createEditor());
     editor->setSize (1280, 760);
-    if (std::getenv ("DG_AGENT_PANEL") != nullptr) // captura con la conversación abierta
+    if (std::getenv ("DG_AGENT_PANEL") != nullptr) // captura con la conversación abierta, como al pulsar el botón
         for (auto* c : editor->getChildren())
-            if (auto* panel = dynamic_cast<AgentPanel*> (c))
-            {
-                panel->setVisible (true);
-                panel->toFront (false);
-            }
+            if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == i18n::tr ("Talk to the drummer"))
+                b->triggerClick();
     pump (200);
     if (std::getenv ("DG_BENCH") != nullptr) // coste de la interfaz mientras suena (pantalla Retina, x2)
     {

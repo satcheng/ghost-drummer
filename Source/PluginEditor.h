@@ -46,6 +46,8 @@ private:
         void paint (juce::Graphics&) override;
         void mouseDrag (const juce::MouseEvent&) override;
         void mouseUp (const juce::MouseEvent&) override;
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { repaint(); }
         DrummerEditor& editor;
         bool dragging = false;
     };
@@ -54,6 +56,8 @@ private:
     void timerCallback() override;
     void refreshSong();
     void refreshSection();
+    void refreshPrimaryAction();
+    void showAgent (bool show);
     void chooseFile();
     juce::String hostStatus() const;
 
@@ -82,6 +86,9 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String transientMessage, lastHostStatus;
     int transientTicks = 0;
+
+    static constexpr int minWidth = 1000, minHeight = 700, maxWidth = 1800, maxHeight = 1200;
+    static constexpr int agentWidth = 400, agentGap = 16;
 
     juce::Rectangle<int> songPanel, stylePanel, sectionPanel, statusPill, energyBar;
 
