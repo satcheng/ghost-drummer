@@ -20,6 +20,7 @@ public:
     void resized() override { cacheDirty = true; }
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
 
     static constexpr int labelWidth = 96;
 

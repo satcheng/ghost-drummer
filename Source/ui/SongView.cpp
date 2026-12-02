@@ -74,6 +74,16 @@ int SongView::sectionAt (juce::Point<float> p) const
 {
     if (analysis == nullptr || ! rowArea (0).contains (p))
         return -1;
+    // Una sección de un compás puede medir pocos píxeles: se le da una zona mínima para pulsarla,
+    // y gana a sus vecinas, que son fáciles de pulsar en otro sitio
+    constexpr float minHitWidth = 16.0f;
+    for (int i = 0; i < (int) analysis->sections.size(); ++i)
+    {
+        const auto& s = analysis->sections[(size_t) i];
+        const float x0 = xForBar (s.firstBar), x1 = xForBar (s.firstBar + s.numBars);
+        if (x1 - x0 < minHitWidth && std::abs (p.x - (x0 + x1) * 0.5f) <= minHitWidth * 0.5f)
+            return i;
+    }
     for (int i = 0; i < (int) analysis->sections.size(); ++i)
     {
         const auto& s = analysis->sections[(size_t) i];
@@ -81,6 +91,21 @@ int SongView::sectionAt (juce::Point<float> p) const
             return i;
     }
     return -1;
+}
+
+bool SongView::keyPressed (const juce::KeyPress& key)
+{
+    // Con el teclado: flechas para cambiar de sección
+    if (analysis == nullptr || analysis->sections.empty() || ! onSectionSelected)
+        return false;
+    const int n = (int) analysis->sections.size();
+    if (key == juce::KeyPress::leftKey || key == juce::KeyPress::rightKey)
+    {
+        const int step = key == juce::KeyPress::leftKey ? -1 : 1;
+        onSectionSelected (juce::jlimit (0, n - 1, (selected < 0 ? 0 : selected) + step));
+        return true;
+    }
+    return false;
 }
 
 void SongView::mouseDown (const juce::MouseEvent& e)
@@ -170,9 +195,12 @@ void SongView::paintSections (juce::Graphics& g, juce::Rectangle<float> area)
         g.setColour (theme::labelColour (s.label, edge));
         const auto letter = analysis->letterFor (s);
         g.drawText (letter, text.removeFromLeft (14.0f), juce::Justification::centredLeft, false);
-        g.setFont (theme::strong (12.0f));
-        g.setColour (theme::text);
-        g.drawText (i18n::tr (roleName (s.role)), text, juce::Justification::centredLeft, true);
+        if (text.getWidth() >= 28.0f) // en las muy estrechas, solo la letra
+        {
+            g.setFont (theme::strong (12.0f));
+            g.setColour (theme::text);
+            g.drawText (i18n::tr (roleName (s.role)), text, juce::Justification::centredLeft, true);
+        }
     }
 }
 
