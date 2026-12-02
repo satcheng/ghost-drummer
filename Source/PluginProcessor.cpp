@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "analysis/AudioAnalyzer.h"
+#include "analysis/AudioFile.h"
 #include "analysis/Structure.h"
 #include "export/MidiExport.h"
 #include <BinaryData.h>
@@ -18,7 +19,6 @@ const juce::String style = "style", intensity = "intensity", complexity = "compl
                    humanize = "humanize", follow = "follow", startBar = "startBar", volume = "volume", room = "room";
 }
 
-constexpr double maxAudioMinutes = 20.0;
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
@@ -80,29 +80,18 @@ public:
             juce::AudioFormatManager fm;
             fm.registerBasicFormats();
             std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
+            std::optional<analysis::MonoAudio> mono;
             if (reader == nullptr)
                 error = "No se puede leer " + file.getFileName() + " (usa WAV, AIFF, FLAC, MP3 u OGG)";
-            else if (reader->lengthInSamples > (juce::int64) (maxAudioMinutes * 60.0 * reader->sampleRate))
-                error = juce::String::fromUTF8 ("El audio dura más de ") + juce::String ((int) maxAudioMinutes) + " minutos";
             else
+                mono = analysis::readMono (*reader, error, [this] { return threadShouldExit(); });
+            if (mono)
             {
-                // Mezcla a mono mientras lee, por bloques, para no gastar memoria de más
-                const int len = (int) reader->lengthInSamples;
-                juce::AudioBuffer<float> mono (1, len), block ((int) juce::jmax (1u, reader->numChannels), 65536);
-                mono.clear();
-                for (int pos = 0; pos < len && ! threadShouldExit(); pos += block.getNumSamples())
-                {
-                    const int n = juce::jmin (block.getNumSamples(), len - pos);
-                    reader->read (&block, 0, n, pos, true, true);
-                    for (int ch = 0; ch < block.getNumChannels(); ++ch)
-                        mono.addFrom (0, pos, block, ch, 0, n, 1.0f / (float) block.getNumChannels());
-                }
-
                 analysis::Options opt;
                 opt.bpm = bpm;
                 opt.beatsPerBar = beatsPerBar;
                 opt.shouldCancel = [this] { return threadShouldExit(); };
-                result = analysis::analyze (mono, reader->sampleRate, opt);
+                result = analysis::analyze (mono->samples, mono->sampleRate, opt);
                 if (! threadShouldExit())
                 {
                     result.fileName = file.getFileName();
