@@ -6,18 +6,18 @@ Drop in a take (or a bounce of the whole song) and the plugin analyses it: where
 
 VST3 + AU instrument for macOS, built in C++ with JUCE 8.
 
-> The interface is in Spanish for now.
+The interface is in English, or in Spanish when the system language is Spanish.
 
 ## How to use it
 1. Put the plugin on a MIDI track in Ableton.
-2. Drag the take onto the panel, or a bounce of the song exported from bar 1 (or click «Cargar audio»). The analysis uses Ableton's tempo.
+2. Drag the take onto the panel, or a bounce of the song exported from bar 1 (or click **Load audio**). The analysis uses Ableton's tempo.
 3. Pick a style and set Intensity, Complexity, Feel, Humanize and Accents. Click a section to toggle its fill and crash.
-4. Press play: the drums play in sync. To edit them, drag «Arrastrar MIDI a Ableton» onto a track with a Drum Rack.
+4. Press play: the drums play in sync. To edit them, drag **Drag MIDI to Ableton** onto a track with a Drum Rack.
 
-If the take doesn't start at bar 1, set «Empieza en el compás».
+If the take doesn't start at bar 1, set **Starts at bar**.
 
 ### Talk to the drummer
-«Hablar con el batería» opens a chat where you can ask for changes the way you would ask a drummer: *"calmer in the bridge"*, *"no fill before the chorus"*. It uses Claude through the Anthropic API with your own API key, which is stored only on your machine. The drummer acts through the same controls as the interface: style, global parameters, and per-section intensity, fill and crash.
+**Talk to the drummer** opens a chat where you can ask for changes the way you would ask a drummer: *"calmer in the bridge"*, *"no fill before the chorus"*. It uses Claude through the Anthropic API with your own API key, which is stored only on your machine. The drummer acts through the same controls as the interface: style, global parameters, and per-section intensity, fill and crash.
 
 ## How it works
 - **Analysis** (`Source/analysis/`): onsets per sixteenth note (spectral flux, full band and low end), plus energy and chroma per bar. Structure comes from a self-similarity matrix: Foote novelty, boundaries every 4 or 8 bars, A/B/C labels and a role for each part (intro, verse, chorus, bridge, outro).

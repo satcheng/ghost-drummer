@@ -1,9 +1,36 @@
 #include "PluginEditor.h"
 #include "core/Kit.h"
+#include "i18n/Strings.h"
 
 namespace
 {
 const juce::StringArray audioExtensions { ".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg" };
+
+// «rock/beat_3 (light)» → «Rock · beat 3 (light)», traducido
+juce::String grooveLabelFor (const std::string& name)
+{
+    auto text = juce::String (name);
+    if (text == "tacet")
+        return i18n::tr ("Waits, then comes in");
+    text = text.replace (" (light)", " (" + i18n::tr ("light") + ")").replace ("_", " ")
+               .replace ("/", juce::String::fromUTF8 (" \xc2\xb7 "));
+    return text.substring (0, 1).toUpperCase() + text.substring (1);
+}
+
+// Valor de un knob en el idioma de la interfaz. Los parámetros dan su texto en inglés para el
+// host (Ableton lo guarda); aquí solo cambian los que llevan palabras.
+juce::String valueText (const juce::String& paramId, juce::RangedAudioParameter& param)
+{
+    const float v = param.convertFrom0to1 (param.getValue());
+    if (paramId == paramid::feel)
+    {
+        const int ms = juce::roundToInt (v);
+        return ms == 0 ? i18n::tr ("On the beat") : ms > 0 ? i18n::tr ("Behind +%1 ms", ms) : i18n::tr ("Ahead %1 ms", ms);
+    }
+    if (paramId == paramid::volume && v <= -35.9f)
+        return i18n::tr ("Silent");
+    return param.getCurrentValueAsText();
+}
 
 void styleLabel (juce::Label& l, juce::Font f, juce::Colour c, juce::Justification j = juce::Justification::centredLeft)
 {
@@ -25,10 +52,10 @@ DrummerEditor::Knob::Knob (juce::AudioProcessorValueTreeState& state, const juce
     styleLabel (name, theme::strong (13.0f), theme::text, juce::Justification::centred);
     styleLabel (value, theme::body (12.0f), theme::muted, juce::Justification::centred);
     auto* param = state.getParameter (paramId);
-    auto update = [this, param] { value.setText (param->getCurrentValueAsText(), juce::dontSendNotification); };
+    auto update = [this, param, paramId] { value.setText (valueText (paramId, *param), juce::dontSendNotification); };
     slider.onValueChange = update;
     slider.setDoubleClickReturnValue (true, (double) param->convertFrom0to1 (param->getDefaultValue()));
-    slider.setTooltip (param->getName (64) + ": arrastra arriba o abajo, doble clic para volver al valor inicial");
+    slider.setTooltip (i18n::tr ("%1: drag up or down, double-click to reset", param->getName (64)));
     update();
 }
 
@@ -76,7 +103,7 @@ void DrummerEditor::DragMidiButton::paint (juce::Graphics& g)
     g.strokePath (arrow, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     content.removeFromLeft (8.0f);
     g.setFont (theme::strong (13.0f));
-    g.drawText ("Arrastrar MIDI a Ableton", content, juce::Justification::centredLeft, true);
+    g.drawText (i18n::tr ("Drag MIDI to Ableton"), content, juce::Justification::centredLeft, true);
 }
 
 void DrummerEditor::DragMidiButton::mouseDrag (const juce::MouseEvent& e)
@@ -90,7 +117,7 @@ void DrummerEditor::DragMidiButton::mouseDrag (const juce::MouseEvent& e)
         juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this);
     else
     {
-        editor.transientMessage = "Primero carga y analiza una toma";
+        editor.transientMessage = i18n::tr ("Load and analyse a take first");
         editor.transientTicks = 90;
     }
 }
@@ -99,7 +126,7 @@ void DrummerEditor::DragMidiButton::mouseUp (const juce::MouseEvent&)
 {
     if (! dragging)
     {
-        editor.transientMessage = juce::String::fromUTF8 ("Arrástralo a una pista MIDI de Ableton, en el compás donde empieza la toma");
+        editor.transientMessage = i18n::tr ("Drag it onto a MIDI track in Ableton, at the bar where the take starts");
         editor.transientTicks = 120;
     }
     dragging = false;
@@ -116,10 +143,10 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
         addAndMakeVisible (b);
     addAndMakeVisible (dragButton);
     loadButton.onClick = [this] { chooseFile(); };
-    loadButton.setTooltip (juce::String::fromUTF8 ("Elige la toma o un bounce de la canción, exportado desde el compás 1"));
+    loadButton.setTooltip (i18n::tr ("Choose the take or a bounce of the song, exported from bar 1"));
     analyseButton.setColour (juce::TextButton::buttonColourId, theme::accent);
     analyseButton.setColour (juce::TextButton::textColourOffId, theme::onAccent);
-    analyseButton.setTooltip ("Vuelve a analizar la toma con el tempo actual de Ableton");
+    analyseButton.setTooltip (i18n::tr ("Analyse the take again at Ableton's current tempo"));
     analyseButton.onClick = [this]
     {
         if (proc.getAudioFile().existsAsFile())
@@ -128,7 +155,7 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
             chooseFile();
     };
     agentButton.setClickingTogglesState (true);
-    agentButton.setTooltip (juce::String::fromUTF8 ("Pídele cambios como a un batería: «el puente más tranquilo», «sin redoble antes del estribillo»..."));
+    agentButton.setTooltip (i18n::tr ("Ask for changes like you would ask a drummer: \"calmer in the bridge\", \"no fill before the chorus\"..."));
     agentButton.onClick = [this]
     {
         agentPanel.setVisible (agentButton.getToggleState());
@@ -137,7 +164,7 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
     agentPanel.onClose = [this] { agentButton.setToggleState (false, juce::sendNotification); };
     addAndMakeVisible (agentButton);
     addChildComponent (agentPanel);
-    variationButton.setTooltip ("Mismos ajustes, otros grooves y fills");
+    variationButton.setTooltip (i18n::tr ("Same settings, different grooves and fills"));
     variationButton.onClick = [this] { proc.regenerate (true); };
 
     for (auto* l : { &fileLabel, &infoLabel, &startBarLabel })
@@ -145,10 +172,10 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
     styleLabel (fileLabel, theme::title (15.0f), theme::text);
     styleLabel (infoLabel, theme::body (13.0f), theme::muted);
     styleLabel (startBarLabel, theme::body (12.0f), theme::muted, juce::Justification::centredRight);
-    startBarLabel.setText (juce::String::fromUTF8 ("Empieza en el compás"), juce::dontSendNotification);
+    startBarLabel.setText (i18n::tr ("Starts at bar"), juce::dontSendNotification);
     addAndMakeVisible (startBar);
     startBar.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 44, 26);
-    startBar.setTooltip (juce::String::fromUTF8 ("Compás de Ableton donde empieza la toma analizada"));
+    startBar.setTooltip (i18n::tr ("Ableton bar where the analysed take starts"));
 
     addAndMakeVisible (songView);
     songView.onSectionSelected = [this] (int s)
@@ -178,13 +205,13 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
     });
     styleAttachment->sendInitialUpdate();
 
-    knobs.add (new Knob (p.params, "intensity", "Intensidad"));
-    knobs.add (new Knob (p.params, "complexity", "Complejidad"));
-    knobs.add (new Knob (p.params, "feel", "Feel"));
-    knobs.add (new Knob (p.params, "humanize", "Humanize"));
-    knobs.add (new Knob (p.params, "follow", "Acentos"));
-    knobs.add (new Knob (p.params, "room", "Sala"));
-    knobs.add (new Knob (p.params, "volume", "Volumen"));
+    knobs.add (new Knob (p.params, "intensity", i18n::tr ("Intensity")));
+    knobs.add (new Knob (p.params, "complexity", i18n::tr ("Complexity")));
+    knobs.add (new Knob (p.params, "feel", i18n::tr ("Feel")));
+    knobs.add (new Knob (p.params, "humanize", i18n::tr ("Humanize")));
+    knobs.add (new Knob (p.params, "follow", i18n::tr ("Accents")));
+    knobs.add (new Knob (p.params, "room", i18n::tr ("Room")));
+    knobs.add (new Knob (p.params, "volume", i18n::tr ("Volume")));
     for (auto* k : knobs)
         addAndMakeVisible (k);
 
@@ -196,15 +223,15 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
     for (auto* l : { &grooveLabel, &energyLabel, &fillLabel, &crashLabel })
         styleLabel (*l, theme::body (13.0f), theme::muted);
     styleLabel (grooveValue, theme::strong (13.0f), theme::text);
-    grooveLabel.setText ("Groove", juce::dontSendNotification);
-    energyLabel.setText (juce::String::fromUTF8 ("Energía"), juce::dontSendNotification);
-    fillLabel.setText ("Fill al final", juce::dontSendNotification);
-    crashLabel.setText ("Crash al entrar", juce::dontSendNotification);
+    grooveLabel.setText (i18n::tr ("Groove"), juce::dontSendNotification);
+    energyLabel.setText (i18n::tr ("Energy"), juce::dontSendNotification);
+    fillLabel.setText (i18n::tr ("Fill at the end"), juce::dontSendNotification);
+    crashLabel.setText (i18n::tr ("Crash on entry"), juce::dontSendNotification);
 
     for (auto* s : { &fillSwitch, &crashSwitch })
         addAndMakeVisible (s);
-    fillSwitch.setTitle (juce::String::fromUTF8 ("Fill al final de la sección"));
-    crashSwitch.setTitle (juce::String::fromUTF8 ("Crash al entrar en la sección"));
+    fillSwitch.setTitle (i18n::tr ("Fill at the end of the section"));
+    crashSwitch.setTitle (i18n::tr ("Crash on entering the section"));
     fillSwitch.onClick = [this] { proc.setSectionFill (selectedSection, fillSwitch.getToggleState()); };
     crashSwitch.onClick = [this] { proc.setSectionCrash (selectedSection, crashSwitch.getToggleState()); };
 
@@ -246,7 +273,7 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.drawText ("deGuevara Drummer", 68, 24, 260, 24, juce::Justification::centredLeft);
     g.setColour (theme::muted);
     g.setFont (theme::body (12.0f));
-    g.drawText (juce::String::fromUTF8 ("Kit: Big Rusty · 12 piezas"), 68, 46, 260, 18, juce::Justification::centredLeft);
+    g.drawText (i18n::tr ("Kit: Big Rusty") + juce::String::fromUTF8 (" \xc2\xb7 ") + i18n::tr ("12 pieces"), 68, 46, 260, 18, juce::Justification::centredLeft);
 
     // Estado: sincronización con Ableton o lo que esté pasando
     g.setColour (theme::panel);
@@ -283,20 +310,20 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.setColour (theme::teal);
     g.fillRect (legend.getX(), legend.getCentreY() - 1, 10, 2);
     g.setColour (theme::muted);
-    g.drawText ("Acentos de la toma", legend.getX() + 16, legend.getY(), 110, legend.getHeight(), juce::Justification::centredLeft);
+    g.drawText (i18n::tr ("Take accents"), legend.getX() + 16, legend.getY(), 110, legend.getHeight(), juce::Justification::centredLeft);
     g.setColour (theme::accent);
     g.fillRoundedRectangle ((float) legend.getX() + 132.0f, (float) legend.getCentreY() - 5.0f, 10.0f, 10.0f, 2.0f);
     g.setColour (theme::muted);
-    g.drawText (juce::String::fromUTF8 ("Energía"), legend.getX() + 148, legend.getY(), 100, legend.getHeight(), juce::Justification::centredLeft);
+    g.drawText (i18n::tr ("Energy"), legend.getX() + 148, legend.getY(), 100, legend.getHeight(), juce::Justification::centredLeft);
 
     // Estilo
     g.setColour (theme::text);
     g.setFont (theme::title (15.0f));
-    g.drawText ("Estilo", stylePanel.getX() + 20, stylePanel.getY() + 14, 200, 22, juce::Justification::centredLeft);
+    g.drawText (i18n::tr ("Style"), stylePanel.getX() + 20, stylePanel.getY() + 14, 200, 22, juce::Justification::centredLeft);
     g.setColour (theme::muted);
     g.setFont (theme::body (12.0f));
-    g.drawFittedText (juce::String::fromUTF8 ("Grooves de baterías reales (Groove MIDI Dataset), adaptados a los acentos de tu toma."),
-                      stylePanel.getX() + 20, stylePanel.getBottom() - 92, 300, 34, juce::Justification::topLeft, 2);
+    g.drawFittedText (i18n::tr ("Grooves from real drummers (Groove MIDI Dataset), adapted to the accents of your take."),
+                      stylePanel.getX() + 20, stylePanel.getBottom() - 92, 300, 34, juce::Justification::topLeft, 2, 1.0f);
     g.setColour (theme::border);
     g.fillRect (stylePanel.getX() + 340, stylePanel.getY() + 16, 1, stylePanel.getHeight() - 32);
 
@@ -406,22 +433,22 @@ void DrummerEditor::refreshSong()
     selectedSection = juce::jlimit (0, juce::jmax (0, (int) a.sections.size() - 1), selectedSection);
 
     songView.setEmptyMessage (st == DrummerProcessor::Status::Analysing
-                                  ? juce::String ("Analizando la toma...")
-                                  : juce::String::fromUTF8 ("Arrastra aquí tu toma (o un bounce desde el compás 1) y la batería se adaptará a ella.\n"
-                                                            "Usa el mismo tempo que en Ableton: el análisis lee el tempo de la canción."));
+                                  ? i18n::tr ("Analysing the take...")
+                                  : i18n::tr ("Drop your take here (or a bounce from bar 1) and the drums will follow it.") + "\n"
+                                        + i18n::tr ("Use the same tempo as in Ableton: the analysis reads the song's tempo."));
     songView.setSong (a.isValid() ? &a : nullptr, proc.getPerformance(), selectedSection);
 
     if (a.isValid())
     {
         fileLabel.setText (a.fileName, juce::dontSendNotification);
         const int secs = juce::roundToInt (a.durationSeconds);
-        infoLabel.setText (juce::String (secs / 60) + ":" + juce::String (secs % 60).paddedLeft ('0', 2) + juce::String::fromUTF8 (" · ")
-                               + juce::String (a.numBars) + juce::String::fromUTF8 (" compases · ") + juce::String (a.bpm, 1) + " BPM",
+        infoLabel.setText (i18n::tr ("%1 \xc2\xb7 %2 bars \xc2\xb7 %3 BPM", juce::String (secs / 60) + ":" + juce::String (secs % 60).paddedLeft ('0', 2),
+                                     a.numBars, juce::String (a.bpm, 1)),
                            juce::dontSendNotification);
     }
     else
     {
-        fileLabel.setText ("Sin toma", juce::dontSendNotification);
+        fileLabel.setText (i18n::tr ("No take"), juce::dontSendNotification);
         infoLabel.setText ({}, juce::dontSendNotification);
     }
     refreshSection();
@@ -449,15 +476,15 @@ void DrummerEditor::refreshSection()
     const bool edge = s.role == SectionRole::Intro || s.role == SectionRole::Outro || s.role == SectionRole::Break;
     sectionLetter.setText (a.letterFor (s), juce::dontSendNotification);
     sectionLetter.setColour (juce::Label::textColourId, theme::labelColour (s.label, edge));
-    sectionName.setText (roleName (s.role), juce::dontSendNotification);
+    sectionName.setText (i18n::tr (roleName (s.role)), juce::dontSendNotification);
     const int first = (int) proc.params.getRawParameterValue ("startBar")->load() + s.firstBar;
-    sectionRange.setText ("Compases " + juce::String (first) + juce::String::fromUTF8 ("–") + juce::String (first + s.numBars - 1), juce::dontSendNotification);
+    sectionRange.setText (s.numBars == 1 ? i18n::tr ("Bar %1", first) : i18n::tr ("Bars %1\xe2\x80\x93%2", first, first + s.numBars - 1), juce::dontSendNotification);
     sectionEnergy = s.energy;
 
     juce::String groove = "-";
     if (auto perf = proc.getPerformance())
         if (juce::isPositiveAndBelow (selectedSection, (int) perf->sections.size()))
-            groove = juce::String (perf->sections[(size_t) selectedSection].grooveName).replace ("/", juce::String::fromUTF8 (" · "));
+            groove = grooveLabelFor (perf->sections[(size_t) selectedSection].grooveName);
     grooveValue.setText (groove, juce::dontSendNotification);
     fillSwitch.setToggleState (s.fill, juce::dontSendNotification);
     crashSwitch.setToggleState (s.crash, juce::dontSendNotification);
@@ -485,18 +512,17 @@ juce::String DrummerEditor::hostStatus() const
 {
     const auto& h = proc.host;
     if (! h.known.load())
-        return juce::String::fromUTF8 ("Sin transporte del DAW · 120 BPM");
-    auto s = juce::String (juce::String::fromUTF8 ("Sincronizado con Ableton · ")) + juce::String (h.bpm.load(), 1) + juce::String::fromUTF8 (" BPM · ")
-           + juce::String (h.numerator.load()) + "/" + juce::String (h.denominator.load());
+        return i18n::tr ("No DAW transport \xc2\xb7 120 BPM");
+    auto s = i18n::tr ("Synced to Ableton \xc2\xb7 %1 BPM \xc2\xb7 %2/%3", juce::String (h.bpm.load(), 1), h.numerator.load(), h.denominator.load());
     const auto& a = proc.getAnalysis();
     if (a.isValid() && std::abs (a.bpm - h.bpm.load()) > 0.05)
-        s = "El tempo ha cambiado (" + juce::String (a.bpm, 1) + juce::String::fromUTF8 (" → ") + juce::String (h.bpm.load(), 1) + " BPM): pulsa Analizar";
+        s = i18n::tr ("Tempo changed (%1 \xe2\x86\x92 %2 BPM): press Analyse", juce::String (a.bpm, 1), juce::String (h.bpm.load(), 1));
     return s;
 }
 
 void DrummerEditor::chooseFile()
 {
-    chooser = std::make_unique<juce::FileChooser> (juce::String::fromUTF8 ("Elige la toma o el bounce de la canción"),
+    chooser = std::make_unique<juce::FileChooser> (i18n::tr ("Choose the take or the song bounce"),
                                                    proc.getAudioFile().existsAsFile() ? proc.getAudioFile() : juce::File(),
                                                    "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,

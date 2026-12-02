@@ -4,6 +4,7 @@
 #include "ui/SongView.h"
 #include "ui/Theme.h"
 #include "ui/AgentPanel.h"
+#include "i18n/Strings.h"
 
 class DrummerEditor : public juce::AudioProcessorEditor,
                       public juce::FileDragAndDropTarget,
@@ -60,8 +61,8 @@ private:
     theme::LookAndFeel lnf;
     juce::TooltipWindow tooltips { this, 500 };
 
-    juce::TextButton loadButton { "Cargar audio" }, analyseButton { "Analizar" }, variationButton { juce::String::fromUTF8 ("Otra variación") };
-    juce::TextButton agentButton { juce::String::fromUTF8 ("Hablar con el batería") };
+    juce::TextButton loadButton { i18n::tr ("Load audio") }, analyseButton { i18n::tr ("Analyse") }, variationButton { i18n::tr ("New variation") };
+    juce::TextButton agentButton { i18n::tr ("Talk to the drummer") };
     DragMidiButton dragButton { *this };
     juce::Label fileLabel, infoLabel, startBarLabel;
     juce::Slider startBar { juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft };

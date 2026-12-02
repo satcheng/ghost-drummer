@@ -22,18 +22,18 @@ struct PieceInfo
 };
 
 inline constexpr std::array<PieceInfo, NumPieces> pieces { {
-    { "kick",      "Bombo",          36, 2.0f },
-    { "snare",     "Caja",           38, 2.0f },
-    { "sidestick", "Aro",            37, 1.0f },
-    { "hhclosed",  "Hi-hat cerrado", 42, 1.0f },
-    { "hhpedal",   "Hi-hat pedal",   44, 1.0f },
-    { "hhopen",    "Hi-hat abierto", 46, 3.0f },
-    { "tomhigh",   "Tom alto",       48, 2.5f },
-    { "tommid",    "Tom medio",      45, 2.5f },
-    { "tomfloor",  "Tom base",       43, 3.0f },
+    { "kick",      "Kick",           36, 2.0f },
+    { "snare",     "Snare",          38, 2.0f },
+    { "sidestick", "Side stick",     37, 1.0f },
+    { "hhclosed",  "Closed hi-hat",  42, 1.0f },
+    { "hhpedal",   "Pedal hi-hat",   44, 1.0f },
+    { "hhopen",    "Open hi-hat",    46, 3.0f },
+    { "tomhigh",   "High tom",       48, 2.5f },
+    { "tommid",    "Mid tom",        45, 2.5f },
+    { "tomfloor",  "Floor tom",      43, 3.0f },
     { "crash",     "Crash",          49, 5.0f },
     { "ride",      "Ride",           51, 4.0f },
-    { "ridebell",  "Campana ride",   53, 4.0f },
+    { "ridebell",  "Ride bell",      53, 4.0f },
 } };
 
 // Cada pieza trae de 1 a maxLayers capas de velocity y de 1 a maxRoundRobins golpes por capa

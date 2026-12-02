@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "i18n/Strings.h"
 
 namespace agent { class Session; }
 
@@ -24,7 +25,7 @@ private:
     agent::Session& session;
     juce::Label title, status, keyHelp;
     juce::TextEditor history, input, keyInput;
-    juce::TextButton sendButton, keyButton, changeKeyButton, newButton, closeButton { "Cerrar" };
+    juce::TextButton sendButton, keyButton, changeKeyButton, newButton, closeButton { i18n::tr ("Close") };
     bool editingKey = false;
     size_t shownLines = (size_t) -1;
 };

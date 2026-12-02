@@ -1,6 +1,7 @@
 #include "AgentPanel.h"
 #include "Theme.h"
 #include "agent/Session.h"
+#include "i18n/Strings.h"
 
 namespace
 {
@@ -14,12 +15,12 @@ double costUsd (const agent::Usage& u)
 
 AgentPanel::AgentPanel (agent::Session& s) : session (s)
 {
-    title.setText (juce::String::fromUTF8 ("Hablar con el batería"), juce::dontSendNotification);
+    title.setText (i18n::tr ("Talk to the drummer"), juce::dontSendNotification);
     title.setFont (theme::title (17.0f));
     status.setFont (theme::body (12.5f));
     status.setColour (juce::Label::textColourId, theme::muted);
-    keyHelp.setText (juce::String::fromUTF8 ("Para hablar con el batería hace falta una clave de la API de Anthropic "
-                                             "(console.anthropic.com). Se guarda solo en este ordenador, no en el proyecto."),
+    keyHelp.setText (i18n::tr ("To talk to the drummer you need an Anthropic API key (console.anthropic.com). "
+                               "It is stored only on this computer, never in the project."),
                      juce::dontSendNotification);
     keyHelp.setFont (theme::body (13.0f));
     keyHelp.setJustificationType (juce::Justification::topLeft);
@@ -31,7 +32,7 @@ AgentPanel::AgentPanel (agent::Session& s) : session (s)
     history.setFont (theme::body (14.0f));
     history.setColour (juce::TextEditor::backgroundColourId, theme::lane);
 
-    input.setTextToShowWhenEmpty (juce::String::fromUTF8 ("Ej.: en el estribillo dale más caña"), theme::muted);
+    input.setTextToShowWhenEmpty (i18n::tr ("E.g. hit harder in the chorus"), theme::muted);
     input.setFont (theme::body (14.0f));
     input.onReturnKey = [this] { send(); };
 
@@ -39,9 +40,9 @@ AgentPanel::AgentPanel (agent::Session& s) : session (s)
     keyInput.setTextToShowWhenEmpty ("sk-ant-...", theme::muted);
     keyInput.onReturnKey = [this] { keyButton.triggerClick(); };
 
-    sendButton.setButtonText ("Enviar");
+    sendButton.setButtonText (i18n::tr ("Send"));
     sendButton.onClick = [this] { send(); };
-    keyButton.setButtonText ("Guardar clave");
+    keyButton.setButtonText (i18n::tr ("Save key"));
     keyButton.onClick = [this]
     {
         session.setKey (keyInput.getText());
@@ -49,10 +50,10 @@ AgentPanel::AgentPanel (agent::Session& s) : session (s)
         editingKey = false;
         refresh();
     };
-    changeKeyButton.setButtonText ("Cambiar clave");
+    changeKeyButton.setButtonText (i18n::tr ("Change key"));
     changeKeyButton.onClick = [this] { editingKey = true; refresh(); };
-    newButton.setButtonText (juce::String::fromUTF8 ("Nueva conversación"));
-    newButton.setTooltip (juce::String::fromUTF8 ("Olvida lo hablado: cada mensaje vuelve a costar poco"));
+    newButton.setButtonText (i18n::tr ("New conversation"));
+    newButton.setTooltip (i18n::tr ("Forget the conversation so each message costs little again"));
     newButton.onClick = [this] { session.newConversation(); };
     closeButton.onClick = [this] { if (onClose) onClose(); };
 
@@ -89,7 +90,7 @@ void AgentPanel::refresh()
         for (auto& line : chat)
         {
             history.setColour (juce::TextEditor::textColourId, line.fromDrummer ? theme::accent : theme::muted);
-            history.insertTextAtCaret (line.fromDrummer ? juce::String::fromUTF8 ("Batería\n") : juce::String::fromUTF8 ("Tú\n"));
+            history.insertTextAtCaret ((line.fromDrummer ? i18n::tr ("Drummer") : i18n::tr ("You")) + "\n");
             history.setColour (juce::TextEditor::textColourId, theme::text);
             history.insertTextAtCaret (line.text + "\n\n");
         }
@@ -101,8 +102,8 @@ void AgentPanel::refresh()
     sendButton.setEnabled (! thinking);
     newButton.setEnabled (! thinking && ! chat.empty());
     const auto cost = costUsd (session.usage());
-    status.setText (thinking ? juce::String::fromUTF8 ("El batería está pensando…")
-                             : cost > 0.0 ? juce::String::fromUTF8 ("Gasto de esta sesión: ~") + juce::String (cost, 3) + " $"
+    status.setText (thinking ? i18n::tr ("The drummer is thinking\xe2\x80\xa6")
+                             : cost > 0.0 ? i18n::tr ("Spent this session: ~$%1", juce::String (cost, 3))
                                           : juce::String(),
                     juce::dontSendNotification);
 }

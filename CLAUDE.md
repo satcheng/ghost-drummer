@@ -21,6 +21,7 @@ Comandos:
 Antes de dar algo por terminado: compila sin avisos, pasan los tests y pasa `auval`.
 
 Notas:
-- Repo público: README y CREDITS en inglés para que lo lea cualquiera; este CLAUDE.md, los comentarios y la interfaz siguen en español.
-- Los textos con tildes van con `juce::String::fromUTF8 (...)`: JUCE lee los literales como ASCII.
+- Repo público: README, CREDITS e interfaz en inglés para que lo use cualquiera; este CLAUDE.md y los comentarios siguen en español.
+- Textos de la interfaz: en inglés con `i18n::tr (...)` y su traducción en `Source/i18n/Spanish.cpp`. `scripts/check_translations.py` (también en la CI) avisa si falta alguna. Lo que lee el modelo (prompt, herramientas, `describeSong`) va en inglés y sin traducir.
+- Los literales con tildes o signos van con `juce::String::fromUTF8 (...)` (JUCE lee los literales como ASCII); `i18n::tr` ya los lee como UTF-8.
 - En macOS, `userApplicationDataDirectory` es `~/Library`. Los datos van en `Application Support`.

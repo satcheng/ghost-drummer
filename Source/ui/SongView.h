@@ -2,6 +2,7 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "analysis/SongAnalysis.h"
 #include "core/Performance.h"
+#include "i18n/Strings.h"
 
 // Vista de la canción: secciones (clicables), onda con acentos y cursor de
 // reproducción, energía por compás y un carril por grupo de piezas con lo que
@@ -52,6 +53,7 @@ private:
     float cacheScale = 0.0f;
     bool cacheDirty = true;
 
-    const std::vector<Row> rows { { "Secciones", 40 }, { "Toma", 110 }, { juce::String::fromUTF8 ("Energía"), 36 },
-                                  { juce::String::fromUTF8 ("Crash · toms"), 22 }, { "Platos", 22 }, { "Caja", 22 }, { "Bombo", 22 } };
+    const std::vector<Row> rows { { i18n::tr ("Sections"), 40 }, { i18n::tr ("Take"), 110 }, { i18n::tr ("Energy"), 36 },
+                                  { i18n::tr ("Crash \xc2\xb7 toms"), 22 }, { i18n::tr ("Cymbals"), 22 }, { i18n::tr ("Snare"), 22 },
+                                  { i18n::tr ("Kick"), 22 } };
 };

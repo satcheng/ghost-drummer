@@ -19,7 +19,7 @@ struct PerformedSection
 {
     int firstBar = 0;
     int numBars = 0;
-    std::string grooveName;
+    std::string grooveName; // «estilo/groove» del dataset, «… (light)» o «tacet»: la interfaz lo traduce
     bool hasFill = false;
     bool hasCrash = false;
 };
