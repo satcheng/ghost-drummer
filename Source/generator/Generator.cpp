@@ -498,8 +498,10 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
 
                 DrumHit d;
                 d.piece = h.piece;
-                d.beat = (p.firstBar + bar) * 4.0 + offset / ticksPerBeat + feelBeats
-                       + jitterBeats * (2.0 * jitterRng.nextDouble() - 1.0);
+                // Nada antes del compás de la toma: al dar a play ahí no sonaría y el MIDI lo pondría en el tick 0
+                d.beat = juce::jmax (p.firstBar * 4.0,
+                                     (p.firstBar + bar) * 4.0 + offset / ticksPerBeat + feelBeats
+                                         + jitterBeats * (2.0 * jitterRng.nextDouble() - 1.0));
                 d.velocity = juce::jlimit (0.02f, 1.0f, h.velocity / 127.0f * gain
                                                          * (1.0f + velJitter * (2.0f * jitterRng.nextFloat() - 1.0f)));
                 perf.hits.push_back (d);
