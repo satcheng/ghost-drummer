@@ -108,6 +108,26 @@ public:
             expectEquals ((int) chat.usage().cacheRead, 800);
         }
 
+        // Lo que pide el modelo es una entrada no fiable: un número que no es número no llega al plugin
+        beginTest ("Valores que no son números finitos vuelven como error");
+        {
+            FakeControls controls;
+            FakeApi api;
+            api.replies = { R"({"type":"message","role":"assistant","stop_reason":"tool_use",
+  "content":[{"type":"tool_use","id":"t1","name":"set_parameter","input":{"name":"volume","value":1e400}},
+             {"type":"tool_use","id":"t2","name":"set_section","input":{"section":1,"setting":"intensity","value":"mucho"}},
+             {"type":"tool_use","id":"t3","name":"set_section","input":{"section":"1","setting":"fill","value":1}}],
+  "usage":{"input_tokens":10,"output_tokens":5}})", juce::String::fromUTF8 (finalTurn) };
+            agent::Conversation chat (controls, api.transport());
+            juce::String error;
+            chat.send ("Sube el volumen", config, error);
+            expect (controls.calls.isEmpty(), controls.calls.joinIntoString (", "));
+            const auto& results = *chat.history()[2]["content"].getArray();
+            expectEquals (results.size(), 3);
+            for (auto& r : results)
+                expect ((bool) r["is_error"]);
+        }
+
         beginTest ("Petición: modelo, cabeceras y herramientas estrictas");
         {
             FakeControls controls;

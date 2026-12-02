@@ -1,4 +1,5 @@
 #include "DrummerAgent.h"
+#include <cmath>
 
 namespace agent
 {
@@ -29,6 +30,23 @@ juce::var strictTool (const char* name, const juce::String& description, juce::v
                                                  { "properties", properties },
                                                  { "required", required },
                                                  { "additionalProperties", false } }) } });
+}
+
+// Lo que manda el modelo es una entrada no fiable: solo pasan números finitos de verdad
+bool finiteNumber (const juce::var& v, double& out)
+{
+    if (! (v.isDouble() || v.isInt() || v.isInt64()))
+        return false;
+    out = (double) v;
+    return std::isfinite (out);
+}
+
+bool integer (const juce::var& v, int& out)
+{
+    if (! (v.isInt() || v.isInt64()))
+        return false;
+    out = (int) juce::jlimit ((juce::int64) -1, (juce::int64) 100000, (juce::int64) v);
+    return true;
 }
 
 juce::String errorMessage (const juce::var& response, int status)
@@ -137,9 +155,19 @@ juce::var Conversation::runTool (const juce::var& toolUse)
     else if (name == "set_style")
         error = controls.setStyle (in["style"].toString());
     else if (name == "set_parameter")
-        error = controls.setParameter (in["name"].toString(), (double) in["value"]);
+    {
+        double value = 0.0;
+        error = finiteNumber (in["value"], value) ? controls.setParameter (in["name"].toString(), value)
+                                                  : juce::String::fromUTF8 ("value tiene que ser un número");
+    }
     else if (name == "set_section")
-        error = controls.setSection ((int) in["section"], in["setting"].toString(), (double) in["value"]);
+    {
+        double value = 0.0;
+        int section = 0;
+        error = ! integer (in["section"], section) ? juce::String::fromUTF8 ("section tiene que ser un número entero")
+              : ! finiteNumber (in["value"], value) ? juce::String::fromUTF8 ("value tiene que ser un número")
+              : controls.setSection (section, in["setting"].toString(), value);
+    }
     else
         error = "Herramienta desconocida: " + name;
 
