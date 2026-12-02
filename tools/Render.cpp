@@ -6,6 +6,7 @@
 //   - <salida>/panel.png: captura de la interfaz
 //
 // Uso: Render <audio> <bpm> <carpeta salida> [estilo 0-5] [compás en la captura]
+// Con DG_LISTEN=1 la toma entra por el sidechain, como en Ableton, en vez de cargarse como fichero.
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "export/MidiExport.h"
@@ -133,7 +134,44 @@ int main (int argc, char* argv[])
     proc->processBlock (buf, midi);
 
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
-    proc->analyseFile (input);
+    if (std::getenv ("DG_LISTEN") != nullptr)
+    {
+        // Como en Ableton: la toma entra por el sidechain mientras suena, y al parar se analiza sola
+        juce::AudioProcessor::BusesLayout layout;
+        layout.inputBuses.add (juce::AudioChannelSet::disabled());
+        layout.inputBuses.add (juce::AudioChannelSet::stereo());
+        layout.outputBuses.add (juce::AudioChannelSet::stereo());
+        if (! proc->setBusesLayout (layout))
+        {
+            std::cerr << "El plugin no acepta el sidechain\n";
+            return 1;
+        }
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        std::unique_ptr<juce::AudioFormatReader> takeReader (formats.createReaderFor (input));
+        if (takeReader == nullptr)
+            return 1;
+        const double takeRate = takeReader->sampleRate; // Ableton iría a la frecuencia del proyecto
+        proc->prepareToPlay (takeRate, block);
+        head.playing = true;
+        for (juce::int64 pos = 0; pos < takeReader->lengthInSamples; pos += block)
+        {
+            head.ppq = (double) pos / takeRate * bpm / 60.0;
+            takeReader->read (&buf, 0, block, pos, true, true);
+            midi.clear();
+            proc->processBlock (buf, midi);
+            if (pos == 0)
+                pump (250); // que el plugin vea sonar el transporte, como en tiempo real
+        }
+        head.playing = false;
+        buf.clear();
+        proc->processBlock (buf, midi);
+        for (int i = 0; i < 40 && proc->getStatus() != DrummerProcessor::Status::Analysing; ++i)
+            pump (50); // el plugin mira cada 100 ms si Ableton ha parado
+        proc->prepareToPlay (rate, block);
+    }
+    else
+        proc->analyseFile (input);
     for (int i = 0; i < 1200 && proc->getStatus() == DrummerProcessor::Status::Analysing; ++i)
         pump (50);
     std::cout << proc->getStatusText() << " (" << juce::roundToInt (juce::Time::getMillisecondCounterHiRes() - t0) << " ms)\n";

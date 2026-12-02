@@ -10,6 +10,7 @@
 #include "mix/DrumBus.h"
 #include "agent/Session.h"
 #include "control/Controls.h"
+#include "listen/TakeRecorder.h"
 
 // Identificadores de los parámetros del plugin (se guardan en el proyecto: no cambiarlos)
 namespace paramid
@@ -22,7 +23,8 @@ class DrummerProcessor : public juce::AudioProcessor,
                          public juce::ChangeBroadcaster,   // avisa a la interfaz de cambios en canción o batería
                          public control::Controls,         // lo que pueden cambiar el chat y el MCP
                          private juce::AudioProcessorValueTreeState::Listener,
-                         private juce::AsyncUpdater
+                         private juce::AsyncUpdater,
+                         private juce::Timer               // mira si Ableton ha parado para analizar lo escuchado
 {
 public:
     DrummerProcessor();
@@ -58,6 +60,11 @@ public:
     juce::AudioProcessorValueTreeState params;
 
     void analyseFile (const juce::File& file);
+
+    // Lo que entra por el sidechain mientras suena Ableton. Al parar se analiza solo.
+    const TakeRecorder& getRecorder() const { return recorder; }
+    bool isListening() const;   // sonando y con algo nuevo sin analizar
+    void analyseListened();     // analiza ya lo escuchado (sin esperar a que pare)
     Status getStatus() const { return status; }
     juce::String getStatusText() const { return statusText; }
     juce::File getAudioFile() const { return audioFile; }
@@ -98,6 +105,7 @@ public:
 private:
     void parameterChanged (const juce::String& id, float value) override;
     void handleAsyncUpdate() override;
+    void timerCallback() override;
     generator::Params currentParams() const;
     void setAnalysis (SongAnalysis newAnalysis);
     void publish (std::shared_ptr<const Performance> perf);
@@ -131,6 +139,12 @@ private:
     std::shared_ptr<control::Bridge> bridge;
     std::unique_ptr<agent::Session> drummer;
     double currentSampleRate = 44100.0;
+
+    TakeRecorder recorder;
+    int analysedGeneration = -1;  // lo último analizado: generación y duración de la grabación
+    double analysedSeconds = 0.0;
+    bool hasNewMaterial() const;
+    bool wasPlaying = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrummerProcessor)
 };

@@ -3,3 +3,12 @@ build*/
 *.xcuserstate
 tools/data/
 dist/
+
+# Tomas de audio de prueba (en Resources/, no en Resources/kit/): nunca al repo
+/Resources/*.wav
+/Resources/*.mp3
+/Resources/*.aif
+/Resources/*.aiff
+/Resources/*.flac
+/Resources/*.ogg
+/Resources/*.m4a
