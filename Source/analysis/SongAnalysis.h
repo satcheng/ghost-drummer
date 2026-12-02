@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_core/juce_core.h>
 #include <array>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -106,6 +107,8 @@ struct SongAnalysis
         out.writeInt (endMarker);
     }
 
+    // Lo que se lee viene del proyecto de Ableton, que puede ser ajeno: se valida todo lo que luego
+    // se usa como índice y se limpian los valores no finitos.
     bool read (juce::InputStream& in)
     {
         const int version = in.readInt(); // la 2 no guardaba el desfase
@@ -117,7 +120,8 @@ struct SongAnalysis
         durationSeconds = in.readDouble();
         numBars = in.readInt();
         timingOffsetMs = version >= 3 ? juce::jlimit (-100.0f, 100.0f, in.readFloat()) : 0.0f;
-        if (numBars < 0 || numBars > 10000 || beatsPerBar < 1 || beatsPerBar > 16)
+        if (numBars < 1 || numBars > 10000 || beatsPerBar != 4 || ! std::isfinite (bpm) || bpm < 20.0 || bpm > 400.0
+            || ! std::isfinite (durationSeconds) || durationSeconds < 0.0)
             return false;
         if (! readFloats (in, stepAccent) || ! readFloats (in, stepLow) || ! readFloats (in, barEnergy)
             || ! readFloats (in, barLevelDb))
@@ -128,11 +132,11 @@ struct SongAnalysis
         barFeatures.resize ((size_t) nf);
         for (auto& f : barFeatures)
             for (auto& x : f)
-                x = in.readFloat();
+                x = finite (in.readFloat());
         if (! readFloats (in, wave))
             return false;
         const int ns = in.readInt();
-        if (ns < 0 || ns > numBars)
+        if (ns < 1 || ns > numBars)
             return false;
         sections.resize ((size_t) ns);
         for (auto& s : sections)
@@ -141,12 +145,23 @@ struct SongAnalysis
             s.numBars = in.readInt();
             s.label = in.readInt();
             s.role = (SectionRole) juce::jlimit (0, 6, (int) in.readByte());
-            s.energy = in.readFloat();
+            s.energy = juce::jlimit (0.0f, 1.0f, finite (in.readFloat()));
             s.fill = in.readBool();
             s.crash = in.readBool();
-            s.intensityOffset = in.readFloat();
+            s.intensityOffset = juce::jlimit (-0.5f, 0.5f, finite (in.readFloat()));
         }
         if (in.readInt() != endMarker)
+            return false;
+
+        // Secciones seguidas desde el compás 0 hasta el final, sin huecos ni solapes
+        int next = 0;
+        for (auto& s : sections)
+        {
+            if (s.firstBar != next || s.numBars < 1 || s.numBars > numBars - s.firstBar || s.label < 0 || s.label >= numBars)
+                return false;
+            next = s.firstBar + s.numBars;
+        }
+        if (next != numBars || (int) wave.size() != numBars * wavePointsPerBar)
             return false;
         return (int) barEnergy.size() == numBars && (int) barLevelDb.size() == numBars
             && (int) stepAccent.size() == numBars * stepsPerBar() && (int) stepLow.size() == numBars * stepsPerBar();
@@ -169,7 +184,8 @@ private:
             return false;
         v.resize ((size_t) n);
         for (auto& x : v)
-            x = in.readFloat();
+            x = finite (in.readFloat());
         return true;
     }
+    static float finite (float x) { return std::isfinite (x) ? x : 0.0f; }
 };

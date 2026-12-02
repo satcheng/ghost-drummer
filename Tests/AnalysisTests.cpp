@@ -132,6 +132,43 @@ public:
         SongAnalysis c;
         expect (! c.read (bad) || ! c.isValid());
 
+        // El análisis viaja dentro del proyecto de Ableton: un proyecto ajeno puede traerlo manipulado
+        beginTest ("Un análisis manipulado no se acepta");
+        {
+            auto roundTrip = [] (const SongAnalysis& s, SongAnalysis& r)
+            {
+                juce::MemoryOutputStream o;
+                s.write (o);
+                juce::MemoryInputStream i (o.getData(), o.getDataSize(), false);
+                return r.read (i);
+            };
+            auto rejects = [&] (const juce::String& what, std::function<void (SongAnalysis&)> tamper)
+            {
+                auto t = a;
+                tamper (t);
+                SongAnalysis r;
+                expect (! roundTrip (t, r), what);
+            };
+            rejects ("sección fuera de la canción", [] (SongAnalysis& t) { t.sections.back().numBars += 50; });
+            rejects ("sección que empieza antes de la toma", [] (SongAnalysis& t) { t.sections.front().firstBar = -3; });
+            rejects ("sección vacía", [] (SongAnalysis& t) { t.sections.front().numBars = 0; });
+            rejects ("secciones solapadas", [] (SongAnalysis& t) { t.sections[1].firstBar -= 1; });
+            rejects ("etiqueta negativa", [] (SongAnalysis& t) { t.sections.front().label = -7; });
+            rejects ("onda de otro tamaño", [] (SongAnalysis& t) { t.wave.resize (3); });
+            rejects ("compás distinto de 4/4", [] (SongAnalysis& t) { t.beatsPerBar = 3; });
+
+            auto t = a;
+            t.barEnergy[0] = std::numeric_limits<float>::quiet_NaN();
+            t.stepAccent[5] = std::numeric_limits<float>::infinity();
+            t.sections.front().intensityOffset = std::numeric_limits<float>::quiet_NaN();
+            t.bpm = std::numeric_limits<double>::quiet_NaN();
+            SongAnalysis r;
+            expect (! roundTrip (t, r), "tempo no finito");
+            t.bpm = a.bpm;
+            expect (roundTrip (t, r), "valores no finitos se limpian, no tiran el análisis");
+            expect (std::isfinite (r.barEnergy[0]) && std::isfinite (r.stepAccent[5]) && std::isfinite (r.sections.front().intensityOffset));
+        }
+
         beginTest ("Silencio y audio muy corto");
         juce::AudioBuffer<float> tiny (1, 100);
         tiny.clear();
