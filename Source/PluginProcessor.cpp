@@ -51,15 +51,6 @@ std::unique_ptr<juce::InputStream> embeddedSample (const juce::String& fileName)
 // Nombre de la toma cuando viene del sidechain
 const juce::String listenedName = "Sidechain";
 
-// Clave de la API de Anthropic: en este ordenador, nunca en el proyecto
-juce::File agentKeyFile()
-{
-    auto base = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
-   #if JUCE_MAC
-    base = base.getChildFile ("Application Support"); // en macOS lo anterior es ~/Library
-   #endif
-    return base.getChildFile ("deGuevara").getChildFile ("Drummer").getChildFile ("anthropic-key.txt");
-}
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -161,8 +152,6 @@ DrummerProcessor::DrummerProcessor()
     room = params.getRawParameterValue (id::room);
 
     bridge = std::make_shared<control::Bridge> (*this);
-    drummer = std::make_unique<agent::Session> (*bridge, agent::httpTransport(), agentKeyFile(), DG_AGENT_URL);
-    drummer->onChange = [this] { sendChangeMessage(); };
 
     recorder.prepare (44100.0);
     startTimerHz (10);
@@ -176,8 +165,7 @@ DrummerProcessor::DrummerProcessor()
 
 DrummerProcessor::~DrummerProcessor()
 {
-    // Corta la petición del batería en curso, espera a su hilo y desconecta el puente
-    drummer.reset();
+    // Las llamadas de fuera que lleguen después reciben «The plugin has been closed.»
     bridge->disconnect();
     *alive = false;
     alive.reset();
