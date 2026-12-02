@@ -1,0 +1,62 @@
+# Compila, pasa los tests y valida el AU en cada PR y en cada push a develop y main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JUCE_VERSION: 8.0.15
+
+jobs:
+  build:
+    name: Build, tests and auval
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: JUCE
+        run: git clone --depth 1 --branch "$JUCE_VERSION" https://github.com/juce-framework/JUCE.git ../JUCE
+      - name: Build
+        run: |
+          cmake -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j"$(sysctl -n hw.ncpu)" 2>&1 | tee build.log
+      - name: No warnings in our code
+        run: |
+          if grep 'warning:' build.log | grep -v '/JUCE/' | grep -v 'jobserver'; then
+            echo "::error::The build has warnings"; exit 1
+          fi
+      - name: Tests
+        run: ./build/Tests_artefacts/Release/Tests
+      - name: Validate AU
+        run: |
+          killall -9 AudioComponentRegistrar || true
+          auval -v aumu Dgdr Dgvr
+
+  sanitizers:
+    name: Tests with ASan and UBSan
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: JUCE
+        run: git clone --depth 1 --branch "$JUCE_VERSION" https://github.com/juce-framework/JUCE.git ../JUCE
+      - name: Build tests
+        run: |
+          FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          cmake -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_EXE_LINKER_FLAGS="$FLAGS"
+          cmake --build build --target Tests -j"$(sysctl -n hw.ncpu)"
+      - name: Tests
+        env:
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          ASAN_OPTIONS: detect_leaks=0
+        run: ./build/Tests_artefacts/Debug/Tests
