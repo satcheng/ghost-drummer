@@ -29,6 +29,7 @@ set(DG_AGENT_URL "https://api.anthropic.com" CACHE STRING "Servicio del batería
 # Lógica sin interfaz: la comparten el plugin y los tests
 set(CORE_SOURCES
     Source/analysis/AudioAnalyzer.cpp
+    Source/analysis/AudioFile.cpp
     Source/analysis/Structure.cpp
     Source/generator/Generator.cpp
     Source/agent/DrummerAgent.cpp)
@@ -85,6 +86,7 @@ target_sources(Tests PRIVATE
     ${CORE_SOURCES}
     Tests/TestMain.cpp
     Tests/AnalysisTests.cpp
+    Tests/AudioFileTests.cpp
     Tests/GeneratorTests.cpp
     Tests/SamplerTests.cpp
     Tests/MixTests.cpp
