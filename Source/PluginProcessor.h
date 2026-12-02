@@ -91,6 +91,13 @@ public:
         std::atomic<int> numerator { 4 }, denominator { 4 };
     } host;
 
+    // Lo que llega por el sidechain (lo escribe el hilo de audio): canales y pico desde la última lectura
+    struct SidechainInfo
+    {
+        std::atomic<int> channels { 0 };
+        std::atomic<float> peak { 0.0f };
+    } sidechain;
+
     juce::StringArray missingSamples;
 
     // ---- control::Controls (hilo de mensajes; desde otro hilo, a través de un control::Bridge) ----

@@ -101,6 +101,8 @@ countries: es mx ar co cl pe ve uy ec bo py cr pa do gt hn sv ni cu pr
 "Listening to the sidechain · %1" = "Escuchando el sidechain · %1"
 "Analysing what it heard at %1 BPM..." = "Analizando lo escuchado a %1 BPM..."
 "Tempo changed (%1 → %2 BPM): play the song again" = "El tempo ha cambiado (%1 → %2 BPM): vuelve a reproducir la canción"
+"Sidechain off: pick the take's track in the plugin's Sidechain" = "Sidechain apagado: elige la pista de la toma en el Sidechain del plugin"
+"The sidechain is silent: check the take's track and Pre FX" = "El sidechain no recibe sonido: revisa la pista de la toma y Pre FX"
 "Intro" = "Intro"
 "Verse" = "Estrofa"
 "Chorus" = "Estribillo"

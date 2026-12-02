@@ -238,9 +238,18 @@ void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
     // Escucha lo que entra por el sidechain, en su sitio de la canción (antes de borrar el buffer,
     // que comparte canales con la entrada)
-    if (isPlaying && ppq && *ppq >= 0.0 && bpm > 0.0)
-        if (auto* side = getBus (true, 1); side != nullptr && side->isEnabled() && side->getNumberOfChannels() > 0)
-            recorder.write (getBusBuffer (buffer, true, 1), (int64_t) std::llround (*ppq * 60.0 / bpm * currentSampleRate), bpm);
+    {
+        auto* side = getBus (true, 1);
+        const int channels = side != nullptr && side->isEnabled() ? side->getNumberOfChannels() : 0;
+        sidechain.channels = channels;
+        if (channels > 0)
+        {
+            const auto in = getBusBuffer (buffer, true, 1);
+            sidechain.peak = juce::jmax (sidechain.peak.load(), in.getMagnitude (0, numSamples));
+            if (isPlaying && ppq && *ppq >= 0.0 && bpm > 0.0)
+                recorder.write (in, (int64_t) std::llround (*ppq * 60.0 / bpm * currentSampleRate), bpm);
+        }
+    }
     buffer.clear();
 
     // Golpes de la interpretación que caen en este bloque
