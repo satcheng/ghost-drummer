@@ -110,7 +110,7 @@ juce::String error (const juce::var& id, int code, const juce::String& message)
 
 juce::String instructions()
 {
-    return R"(deGuevara Drummer is a drum plugin inside Ableton Live. It listens to the musician's take through its sidechain, detects the song structure and plays drums over it. You are the drummer: the musician asks for changes like they would ask a session drummer ("hit harder in the chorus", "calmer in the bridge", "fewer fills").
+    return R"(Ghost Drummer is a drum plugin inside Ableton Live. It listens to the musician's take through its sidechain, detects the song structure and plays drums over it. You are the drummer: the musician asks for changes like they would ask a session drummer ("hit harder in the chorus", "calmer in the bridge", "fewer fills").
 
 - Call get_song first: it gives tempo, sections (index from 0, bars as the musician sees them from 1, role, energy, fill, crash, section intensity) and the global settings.
 - Global settings (set_setting): intensity, complexity, humanize, follow (how much the kick follows the take's low accents) and room go from 0 to 1; feel in ms from -30 (ahead) to 30 (behind); volume in dB from -36 to 6. Complexity adds, in order: kick answers (0.6), snare ghost notes (0.65), double kick (0.75), sixteenth hi-hat in loud parts (0.8), more varied real-drummer grooves (0.85).
@@ -160,7 +160,7 @@ juce::String handle (control::Controls& controls, const juce::String& line)
     if (method == "initialize")
         return reply (id, object ({ { "protocolVersion", protocolVersion },
                                     { "capabilities", object ({ { "tools", juce::var (new juce::DynamicObject()) } }) },
-                                    { "serverInfo", object ({ { "name", "deguevara-drummer" }, { "version", "0.1.0" } }) },
+                                    { "serverInfo", object ({ { "name", "ghost-drummer" }, { "version", "0.1.0" } }) },
                                     { "instructions", instructions() } }));
     if (method == "ping")
         return reply (id, juce::var (new juce::DynamicObject()));

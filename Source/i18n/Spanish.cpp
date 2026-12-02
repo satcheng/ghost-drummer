@@ -51,7 +51,7 @@ countries: es mx ar co cl pe ve uy ec bo py cr pa do gt hn sv ni cu pr
 "When you stop, the drummer plays along." = "Al parar, el batería toca contigo."
 "Agent connected" = "Agente conectado"
 "MCP unavailable" = "MCP no disponible"
-"Connect it with the MCP server: deguevara-mcp" = "Conéctalo con el servidor MCP: deguevara-mcp"
+"Connect it with the MCP server: ghost-drummer-mcp" = "Conéctalo con el servidor MCP: ghost-drummer-mcp"
 "Intro" = "Intro"
 "Verse" = "Estrofa"
 "Chorus" = "Estribillo"

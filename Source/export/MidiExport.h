@@ -15,7 +15,7 @@ inline juce::MidiFile toMidiFile (const Performance& perf)
     juce::MidiMessageSequence seq;
     seq.addEvent (juce::MidiMessage::tempoMetaEvent ((int) std::lround (60'000'000.0 / perf.bpm)), 0);
     seq.addEvent (juce::MidiMessage::timeSignatureMetaEvent (perf.beatsPerBar, 4), 0);
-    seq.addEvent (juce::MidiMessage::textMetaEvent (3, "deGuevara Drummer"), 0);
+    seq.addEvent (juce::MidiMessage::textMetaEvent (3, "Ghost Drummer"), 0);
 
     // El clip empieza en el compás de la toma: al soltarlo ahí, todo cae en su sitio
     const double origin = perf.firstBar * (double) perf.beatsPerBar;

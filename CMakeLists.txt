@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DeGuevaraDrummer VERSION 0.1.0)
+project(GhostDrummer VERSION 0.1.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,14 +9,16 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 set(JUCE_DIR "${CMAKE_SOURCE_DIR}/../JUCE" CACHE PATH "Ruta a JUCE 8")
 add_subdirectory(${JUCE_DIR} juce)
 
-juce_add_plugin(DeGuevaraDrummer
+juce_add_plugin(GhostDrummer
     COMPANY_NAME "deGuevara"
-    PRODUCT_NAME "deGuevara Drummer"
+    PRODUCT_NAME "Ghost Drummer"
     BUNDLE_ID "com.deguevara.drummer"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
+    # Códigos y BUNDLE_ID del nombre anterior (deGuevara Drummer): no cambiarlos, Ableton reconoce
+    # el plugin por ellos y los proyectos guardados seguirían buscándolo
     PLUGIN_MANUFACTURER_CODE Dgvr
     PLUGIN_CODE Dgdr
     FORMATS VST3 AU Standalone
@@ -41,21 +43,21 @@ set(CORE_SOURCES
 file(GLOB KIT_SAMPLES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Resources/kit/*.flac")
 juce_add_binary_data(DrummerData SOURCES ${KIT_SAMPLES} Resources/grooves.bin)
 
-target_sources(DeGuevaraDrummer PRIVATE
+target_sources(GhostDrummer PRIVATE
     ${CORE_SOURCES}
     Source/PluginProcessor.cpp
     Source/PluginControls.cpp
     Source/PluginEditor.cpp
     Source/ui/SongView.cpp)
 
-target_include_directories(DeGuevaraDrummer PRIVATE Source)
+target_include_directories(GhostDrummer PRIVATE Source)
 
-target_compile_definitions(DeGuevaraDrummer PUBLIC
+target_compile_definitions(GhostDrummer PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 
-target_link_libraries(DeGuevaraDrummer
+target_link_libraries(GhostDrummer
     PRIVATE
         DrummerData
         juce::juce_audio_utils
@@ -106,19 +108,19 @@ target_link_libraries(Tests PRIVATE juce::juce_audio_formats juce::juce_dsp juce
                             PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 add_test(NAME Tests COMMAND Tests)
 
-# deguevara-mcp: el servidor MCP que lanza el agente y habla con el plugin por su socket local
-juce_add_console_app(deguevara-mcp PRODUCT_NAME "deguevara-mcp")
-target_sources(deguevara-mcp PRIVATE Source/mcp/main.cpp Source/mcp/McpServer.cpp Source/mcp/LocalSocket.cpp)
-target_include_directories(deguevara-mcp PRIVATE Source)
-target_compile_definitions(deguevara-mcp PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-target_link_libraries(deguevara-mcp PRIVATE juce::juce_core juce::juce_events
+# ghost-drummer-mcp: el servidor MCP que lanza el agente y habla con el plugin por su socket local
+juce_add_console_app(ghost-drummer-mcp PRODUCT_NAME "ghost-drummer-mcp")
+target_sources(ghost-drummer-mcp PRIVATE Source/mcp/main.cpp Source/mcp/McpServer.cpp Source/mcp/LocalSocket.cpp)
+target_include_directories(ghost-drummer-mcp PRIVATE Source)
+target_compile_definitions(ghost-drummer-mcp PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(ghost-drummer-mcp PRIVATE juce::juce_core juce::juce_events
                                     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 # Como el plugin, se copia al compilar a una ruta fija, la que se da al agente
 if(APPLE)
-    set(DG_MCP_INSTALL "$ENV{HOME}/Library/Application Support/deGuevara/bin")
-    add_custom_command(TARGET deguevara-mcp POST_BUILD
+    set(DG_MCP_INSTALL "$ENV{HOME}/Library/Application Support/Ghost Drummer/bin")
+    add_custom_command(TARGET ghost-drummer-mcp POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${DG_MCP_INSTALL}"
-        COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:deguevara-mcp>" "${DG_MCP_INSTALL}/deguevara-mcp")
+        COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:ghost-drummer-mcp>" "${DG_MCP_INSTALL}/ghost-drummer-mcp")
 endif()
 
 # Render: el plugin completo sin DAW (análisis + reproducción + captura del panel)
@@ -134,7 +136,7 @@ if(DG_BUILD_TOOLS)
     target_include_directories(Render PRIVATE Source)
     target_compile_definitions(Render PRIVATE
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
-        JucePlugin_Name="deGuevara Drummer"
+        JucePlugin_Name="Ghost Drummer"
         JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(Render PRIVATE DrummerData juce::juce_audio_utils juce::juce_dsp
                                  PUBLIC juce::juce_recommended_config_flags)

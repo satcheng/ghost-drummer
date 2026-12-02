@@ -40,14 +40,14 @@ juce::File socketDirectory()
    #if JUCE_MAC
     base = base.getChildFile ("Application Support"); // en macOS lo anterior es ~/Library
    #endif
-    auto dir = base.getChildFile ("deGuevara").getChildFile ("mcp");
+    auto dir = base.getChildFile ("Ghost Drummer").getChildFile ("mcp");
     dir.createDirectory();
     ::chmod (dir.getFullPathName().toRawUTF8(), 0700);
     return dir;
 }
 
 Server::Server (control::Controls& c, juce::File socketFile)
-    : juce::Thread ("deGuevara MCP"), controls (c), file (std::move (socketFile))
+    : juce::Thread ("Ghost Drummer MCP"), controls (c), file (std::move (socketFile))
 {
     startThread();
 }

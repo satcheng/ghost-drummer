@@ -1,9 +1,9 @@
-// deguevara-mcp: servidor MCP por stdio para controlar deGuevara Drummer desde un agente (Claude
+// ghost-drummer-mcp: servidor MCP por stdio para controlar Ghost Drummer desde un agente (Claude
 // Code, Claude Desktop o cualquier cliente MCP). Pasa cada mensaje al plugin abierto en Ableton por
 // su socket local; si no hay ninguno abierto, contesta él mismo y las herramientas dicen que hay que
 // abrir el plugin.
 //
-// Uso en Claude Code:  claude mcp add deguevara -- /ruta/a/deguevara-mcp
+// Uso en Claude Code:  claude mcp add ghost-drummer -- /ruta/a/ghost-drummer-mcp
 #include "McpServer.h"
 #include "LocalSocket.h"
 #include <iostream>
@@ -16,7 +16,7 @@ namespace
 // Sin plugin abierto: las herramientas contestan con un error que entiende el agente
 struct Offline : control::Controls
 {
-    static juce::String why() { return "deGuevara Drummer is not open: open it on a MIDI track in Ableton (or reopen the project) and try again."; }
+    static juce::String why() { return "Ghost Drummer is not open: open it on a MIDI track in Ableton (or reopen the project) and try again."; }
     juce::var describeSong() override
     {
         auto* o = new juce::DynamicObject();

@@ -61,14 +61,14 @@ class DrummerProcessor::AnalysisJob : public juce::Thread
 {
 public:
     AnalysisJob (DrummerProcessor& p, juce::File f, double songBpm, int songBeatsPerBar)
-        : juce::Thread ("deGuevara analysis"), owner (p), alive (p.alive), run_ (p.analysisRun),
+        : juce::Thread ("Ghost Drummer analysis"), owner (p), alive (p.alive), run_ (p.analysisRun),
           file (std::move (f)), name (file.getFileName()), bpm (songBpm), beatsPerBar (songBeatsPerBar)
     {
     }
 
     // Lo escuchado por el sidechain, ya en mono
     AnalysisJob (DrummerProcessor& p, analysis::MonoAudio heard, double songBpm, int songBeatsPerBar)
-        : juce::Thread ("deGuevara analysis"), owner (p), alive (p.alive), run_ (p.analysisRun),
+        : juce::Thread ("Ghost Drummer analysis"), owner (p), alive (p.alive), run_ (p.analysisRun),
           name (listenedName), bpm (songBpm), beatsPerBar (songBeatsPerBar)
     {
         preloaded = std::move (heard);
@@ -145,7 +145,7 @@ DrummerProcessor::DrummerProcessor()
                           // (getVST3ClientExtensions); si fuera la principal, Live no le manda audio
                           .withInput ("Sidechain", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      params (*this, nullptr, "deGuevaraDrummer", createLayout())
+      params (*this, nullptr, "deGuevaraDrummer", createLayout()) // nombre anterior: así se guarda en los proyectos
 {
     for (auto* p : { &id::style, &id::intensity, &id::complexity, &id::feel, &id::humanize, &id::follow, &id::startBar })
         params.addParameterListener (*p, this);
@@ -154,7 +154,7 @@ DrummerProcessor::DrummerProcessor()
 
     bridge = std::make_shared<control::Bridge> (*this);
     {
-        // Un socket por instancia del plugin; deguevara-mcp habla con la más reciente
+        // Un socket por instancia del plugin; ghost-drummer-mcp habla con la más reciente
         static std::atomic<int> instances { 0 };
         const auto name = juce::String ((int) ::getpid()) + "-" + juce::String (++instances) + ".sock";
         mcpServer = std::make_unique<mcp::Server> (*bridge, mcp::socketDirectory().getChildFile (name));
@@ -462,7 +462,7 @@ juce::File DrummerProcessor::exportMidi()
     if (name.isEmpty())
         name = "cancion";
     auto file = juce::File::getSpecialLocation (juce::File::tempDirectory)
-                    .getChildFile ("deGuevara Drummer").getChildFile ("Bateria - " + name + ".mid");
+                    .getChildFile ("Ghost Drummer").getChildFile ("Bateria - " + name + ".mid");
     file.getParentDirectory().createDirectory();
     return midiexport::writeFile (*performance, file) ? file : juce::File();
 }
