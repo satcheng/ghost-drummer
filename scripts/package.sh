@@ -9,22 +9,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION=$(grep -m1 'project(DeGuevaraDrummer VERSION' CMakeLists.txt | sed -E 's/.*VERSION ([0-9.]+).*/\1/')
+VERSION=$(grep -m1 'project(GhostDrummer VERSION' CMakeLists.txt | sed -E 's/.*VERSION ([0-9.]+).*/\1/')
 BUILD=build-release
 STAGE=$(mktemp -d)
 mkdir -p dist
 
 cmake -B "$BUILD" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
-cmake --build "$BUILD" --target DeGuevaraDrummer_VST3 DeGuevaraDrummer_AU Tests -j8
+cmake --build "$BUILD" --target GhostDrummer_VST3 GhostDrummer_AU Tests -j8
 "$BUILD/Tests_artefacts/Release/Tests" > /dev/null
 
-ART="$BUILD/DeGuevaraDrummer_artefacts/Release"
+ART="$BUILD/GhostDrummer_artefacts/Release"
 mkdir -p "$STAGE/vst3" "$STAGE/au"
-cp -R "$ART/VST3/deGuevara Drummer.vst3" "$STAGE/vst3/"
-cp -R "$ART/AU/deGuevara Drummer.component" "$STAGE/au/"
+cp -R "$ART/VST3/Ghost Drummer.vst3" "$STAGE/vst3/"
+cp -R "$ART/AU/Ghost Drummer.component" "$STAGE/au/"
 
 if [ -n "${DEV_ID_APP:-}" ]; then
-  for b in "$STAGE/vst3/deGuevara Drummer.vst3" "$STAGE/au/deGuevara Drummer.component"; do
+  for b in "$STAGE/vst3/Ghost Drummer.vst3" "$STAGE/au/Ghost Drummer.component"; do
     codesign --force --deep --options runtime --timestamp --sign "$DEV_ID_APP" "$b"
   done
 fi
@@ -34,7 +34,7 @@ pkgbuild --root "$STAGE/vst3" --install-location "/Library/Audio/Plug-Ins/VST3" 
 pkgbuild --root "$STAGE/au" --install-location "/Library/Audio/Plug-Ins/Components" \
          --identifier com.deguevara.drummer.au --version "$VERSION" "$STAGE/au.pkg"
 
-OUT="dist/deGuevara-Drummer-$VERSION.pkg"
+OUT="dist/Ghost-Drummer-$VERSION.pkg"
 productbuild --package "$STAGE/vst3.pkg" --package "$STAGE/au.pkg" \
              ${DEV_ID_INSTALLER:+--sign "$DEV_ID_INSTALLER"} "$OUT"
 

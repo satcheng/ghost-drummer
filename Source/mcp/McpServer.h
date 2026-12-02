@@ -1,7 +1,7 @@
 #pragma once
 #include "control/Controls.h"
 
-// Servidor MCP (JSON-RPC 2.0, un mensaje por línea) sobre control::Controls: lo usa deguevara-mcp,
+// Servidor MCP (JSON-RPC 2.0, un mensaje por línea) sobre control::Controls: lo usa ghost-drummer-mcp,
 // el programa que lanza el agente. Sin E/S: recibe una línea y devuelve la respuesta, así se prueba
 // sin procesos ni sockets.
 //

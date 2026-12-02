@@ -1,6 +1,6 @@
 @docs/convenciones.md
 
-# deGuevara Drummer
+# Ghost Drummer
 
 Tipo: **Prototipo**, de código abierto (AGPL-3.0) y para portfolio. Plugin de audio en C++/JUCE 8, no web: no se aplican el stack por defecto, Supabase ni API REST.
 
@@ -10,13 +10,13 @@ Módulos (todos los lleva Darío):
 - `Source/sampler/`: kit y voces. Se ejecuta en el hilo de audio: nada de memoria nueva ni locks bloqueantes.
 - `Source/listen/`: lo que entra por el sidechain mientras suena Ableton (`TakeRecorder`). El procesador lo analiza al parar si hay compases nuevos.
 - `Source/control/`: lo que el MCP puede consultar y cambiar del batería, y el puente para llamarlo desde otro hilo. El procesador lo implementa en `PluginControls.cpp`.
-- `Source/mcp/`: el protocolo MCP (`McpServer`, sin E/S, con tests), el socket Unix del plugin (`LocalSocket`) y `deguevara-mcp` (`main.cpp`), que lanza el agente. Lo que llega del agente se valida como entrada no fiable.
+- `Source/mcp/`: el protocolo MCP (`McpServer`, sin E/S, con tests), el socket Unix del plugin (`LocalSocket`) y `ghost-drummer-mcp` (`main.cpp`), que lanza el agente. Lo que llega del agente se valida como entrada no fiable.
 - `Source/ui/` y `Source/PluginEditor.*`: interfaz mínima (estado, canción, estilo y arrastrar MIDI). El resto se controla con los parámetros del plugin o desde un agente por MCP. El plugin no llama a ninguna API ni guarda claves.
 
 Comandos:
 - Compilar y tests: `cmake -B build-dev -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release && cmake --build build-dev -j8 && ./build-dev/Tests_artefacts/Release/Tests`
 - Validar el AU: `auval -v aumu Dgdr Dgvr`
-- Probar sin DAW: herramienta `Render` (ver README). Con `DG_LISTEN=1` la toma entra por el sidechain; con `DG_MCP_WAIT=20` se queda abierto para probar `deguevara-mcp`.
+- Probar sin DAW: herramienta `Render` (ver README). Con `DG_LISTEN=1` la toma entra por el sidechain; con `DG_MCP_WAIT=20` se queda abierto para probar `ghost-drummer-mcp`.
 - Instalador: `scripts/package.sh`
 
 Antes de dar algo por terminado: compila sin avisos, pasan los tests y pasa `auval`.

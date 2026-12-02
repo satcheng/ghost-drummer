@@ -131,7 +131,7 @@ void DrummerEditor::paint (juce::Graphics& g)
 
     g.setColour (theme::text);
     g.setFont (theme::title (20.0f));
-    g.drawText ("deGuevara Drummer", 68, 24, 240, 24, juce::Justification::centredLeft);
+    g.drawText ("Ghost Drummer", 68, 24, 240, 24, juce::Justification::centredLeft);
     g.setColour (theme::muted);
     g.setFont (theme::body (12.0f));
     g.drawText (i18n::tr ("Kit: Big Rusty") + juce::String::fromUTF8 (" \xc2\xb7 ") + i18n::tr ("12 pieces"), 68, 46, 240, 18, juce::Justification::centredLeft);
@@ -197,7 +197,7 @@ void DrummerEditor::paint (juce::Graphics& g)
                 agent.removeFromLeft (200), juce::Justification::centredLeft);
     g.setColour (theme::muted);
     g.drawText (connected ? i18n::tr ("Style, intensity, fills and everything else are changed from the conversation.")
-                          : i18n::tr ("Connect it with the MCP server: deguevara-mcp"),
+                          : i18n::tr ("Connect it with the MCP server: ghost-drummer-mcp"),
                 agent, juce::Justification::centredRight, true);
 }
 
