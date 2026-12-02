@@ -14,7 +14,7 @@ BUILD=build-release
 STAGE=$(mktemp -d)
 mkdir -p dist
 
-cmake -B "$BUILD" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" ${DG_BUY_URL:+-DDG_BUY_URL="$DG_BUY_URL"}
+cmake -B "$BUILD" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 cmake --build "$BUILD" --target DeGuevaraDrummer_VST3 DeGuevaraDrummer_AU Tests -j8
 "$BUILD/Tests_artefacts/Release/Tests" > /dev/null
 

@@ -85,11 +85,6 @@ void DrummerEditor::DragMidiButton::mouseDrag (const juce::MouseEvent& e)
         return;
     dragging = true;
 
-    if (! editor.proc.getLicense().isLicensed())
-    {
-        editor.showLicense (true);
-        return;
-    }
     auto file = editor.proc.exportMidi();
     if (file.existsAsFile())
         juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this);
@@ -104,86 +99,10 @@ void DrummerEditor::DragMidiButton::mouseUp (const juce::MouseEvent&)
 {
     if (! dragging)
     {
-        editor.transientMessage = editor.proc.getLicense().isLicensed()
-                                      ? juce::String::fromUTF8 ("Arrástralo a una pista MIDI de Ableton, en el compás donde empieza la toma")
-                                      : "Exportar MIDI necesita licencia (modo demo)";
+        editor.transientMessage = juce::String::fromUTF8 ("Arrástralo a una pista MIDI de Ableton, en el compás donde empieza la toma");
         editor.transientTicks = 120;
     }
     dragging = false;
-}
-
-// ---------------------------------------------------------------------------
-DrummerEditor::LicensePanel::LicensePanel (DrummerEditor& e) : editor (e)
-{
-    addAndMakeVisible (key);
-    addAndMakeVisible (activate);
-    addAndMakeVisible (close);
-    addAndMakeVisible (message);
-    key.setMultiLine (true, true);
-    key.setTextToShowWhenEmpty (juce::String::fromUTF8 ("Pega aquí tu licencia (DG1-...)"), theme::muted);
-    key.setFont (theme::body (13.0f));
-    styleLabel (message, theme::body (13.0f), theme::muted, juce::Justification::topLeft);
-    message.setText (juce::String::fromUTF8 ("En modo demo la batería se calla 3 segundos cada minuto y no se puede exportar el MIDI. "
-                                             "Con la licencia desaparecen los dos límites."), juce::dontSendNotification);
-    activate.setColour (juce::TextButton::buttonColourId, theme::accent);
-    activate.setColour (juce::TextButton::textColourOffId, theme::onAccent);
-
-    const juce::String buyUrl (DG_BUY_URL);
-    if (buyUrl.isNotEmpty())
-    {
-        addAndMakeVisible (buy);
-        buy.onClick = [buyUrl] { juce::URL (buyUrl).launchInDefaultBrowser(); };
-    }
-
-    activate.onClick = [this]
-    {
-        if (editor.proc.getLicense().activate (key.getText()))
-        {
-            editor.refreshLicense();
-            editor.showLicense (false);
-        }
-        else
-        {
-            message.setColour (juce::Label::textColourId, theme::danger);
-            message.setText (juce::String::fromUTF8 ("Esa licencia no es válida. Cópiala entera, desde DG1- hasta el final."), juce::dontSendNotification);
-        }
-    };
-    close.onClick = [this] { editor.showLicense (false); };
-}
-
-void DrummerEditor::LicensePanel::paint (juce::Graphics& g)
-{
-    g.fillAll (juce::Colours::black.withAlpha (0.6f));
-    auto card = getLocalBounds().withSizeKeepingCentre (520, 330).toFloat();
-    g.setColour (theme::panel);
-    g.fillRoundedRectangle (card, 12.0f);
-    g.setColour (theme::border);
-    g.drawRoundedRectangle (card, 12.0f, 1.0f);
-    g.setColour (theme::text);
-    g.setFont (theme::title (20.0f));
-    g.drawText ("Activar deGuevara Drummer", card.reduced (24.0f).removeFromTop (28.0f), juce::Justification::centredLeft);
-}
-
-void DrummerEditor::LicensePanel::resized()
-{
-    auto card = getLocalBounds().withSizeKeepingCentre (520, 330).reduced (24);
-    card.removeFromTop (36);
-    message.setBounds (card.removeFromTop (48));
-    card.removeFromTop (8);
-    key.setBounds (card.removeFromTop (110));
-    card.removeFromTop (16);
-    auto buttons = card.removeFromTop (44);
-    activate.setBounds (buttons.removeFromLeft (120));
-    buttons.removeFromLeft (8);
-    if (buy.isVisible())
-        buy.setBounds (buttons.removeFromLeft (170));
-    close.setBounds (buttons.removeFromRight (100));
-}
-
-void DrummerEditor::LicensePanel::mouseDown (const juce::MouseEvent& e)
-{
-    if (! getLocalBounds().withSizeKeepingCentre (520, 330).contains (e.getPosition()))
-        editor.showLicense (false);
 }
 
 // ---------------------------------------------------------------------------
@@ -193,7 +112,7 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
 {
     setLookAndFeel (&lnf);
 
-    for (auto* b : { &loadButton, &analyseButton, &licenseButton, &variationButton })
+    for (auto* b : { &loadButton, &analyseButton, &variationButton })
         addAndMakeVisible (b);
     addAndMakeVisible (dragButton);
     loadButton.onClick = [this] { chooseFile(); };
@@ -208,7 +127,6 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
         else
             chooseFile();
     };
-    licenseButton.onClick = [this] { showLicense (true); };
     agentButton.setClickingTogglesState (true);
     agentButton.setTooltip (juce::String::fromUTF8 ("Pídele cambios como a un batería: «el puente más tranquilo», «sin redoble antes del estribillo»..."));
     agentButton.onClick = [this]
@@ -292,7 +210,6 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
 
     proc.addChangeListener (this);
     refreshSong();
-    refreshLicense();
 
     setResizable (true, true);
     setResizeLimits (1000, 700, 1800, 1200);
@@ -410,8 +327,6 @@ void DrummerEditor::resized()
     header.removeFromRight (8);
     loadButton.setBounds (header.removeFromRight (120).withSizeKeepingCentre (120, 44));
     header.removeFromRight (8);
-    licenseButton.setBounds (header.removeFromRight (150).withSizeKeepingCentre (150, 36));
-    header.removeFromRight (8);
     agentButton.setBounds (header.removeFromRight (180).withSizeKeepingCentre (180, 36));
     header.removeFromRight (12);
     statusPill = header.withSizeKeepingCentre (header.getWidth(), 36);
@@ -473,9 +388,6 @@ void DrummerEditor::resized()
     auto c1 = row();
     crashLabel.setBounds (c1.removeFromLeft (110));
     crashSwitch.setBounds (c1.removeFromLeft (60));
-
-    if (licensePanel != nullptr)
-        licensePanel->setBounds (getLocalBounds());
 }
 
 // ---------------------------------------------------------------------------
@@ -549,37 +461,6 @@ void DrummerEditor::refreshSection()
     grooveValue.setText (groove, juce::dontSendNotification);
     fillSwitch.setToggleState (s.fill, juce::dontSendNotification);
     crashSwitch.setToggleState (s.crash, juce::dontSendNotification);
-}
-
-void DrummerEditor::refreshLicense()
-{
-    const auto& lic = proc.getLicense();
-    licenseButton.setButtonText (lic.isLicensed() ? "Licencia activa" : juce::String::fromUTF8 ("Demo · Activar"));
-    licenseButton.setTooltip (lic.isLicensed() ? "Licencia de " + lic.licensee() : juce::String::fromUTF8 ("Activa tu licencia para quitar los límites del modo demo"));
-    licenseButton.setColour (juce::TextButton::textColourOffId, lic.isLicensed() ? theme::muted : theme::accent);
-    dragButton.repaint();
-}
-
-void DrummerEditor::showLicense (bool show)
-{
-    if (show)
-    {
-        licensePanel = std::make_unique<LicensePanel> (*this);
-        addAndMakeVisible (*licensePanel);
-        licensePanel->setBounds (getLocalBounds());
-        licensePanel->key.grabKeyboardFocus();
-    }
-    else
-    {
-        // Se destruye después: puede venir de un botón del propio panel
-        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<DrummerEditor> (this)]
-        {
-            if (safe != nullptr)
-                safe->licensePanel.reset();
-        });
-        if (licensePanel != nullptr)
-            licensePanel->setVisible (false);
-    }
 }
 
 void DrummerEditor::timerCallback()

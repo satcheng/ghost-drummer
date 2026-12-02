@@ -24,16 +24,7 @@ juce_add_plugin(DeGuevaraDrummer
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
     COPY_PLUGIN_AFTER_BUILD TRUE)
 
-# Licencias: la clave pública va en el repo; la privada, nunca (ver tools/LicenseTool.cpp)
-set(LICENSE_KEY_FILE "${CMAKE_SOURCE_DIR}/Resources/license_public_key.txt")
-if(EXISTS ${LICENSE_KEY_FILE})
-    file(READ ${LICENSE_KEY_FILE} DG_LICENSE_PUBLIC_KEY)
-    string(STRIP "${DG_LICENSE_PUBLIC_KEY}" DG_LICENSE_PUBLIC_KEY)
-else()
-    set(DG_LICENSE_PUBLIC_KEY "")
-endif()
 set(DG_AGENT_URL "https://api.anthropic.com" CACHE STRING "Servicio del batería conversacional: la API de Anthropic o el servidor propio que mide el gasto")
-set(DG_BUY_URL "" CACHE STRING "Página de compra que abre el botón «Comprar licencia» (vacío: sin botón)")
 
 # Lógica sin interfaz: la comparten el plugin y los tests
 set(CORE_SOURCES
@@ -59,14 +50,11 @@ target_compile_definitions(DeGuevaraDrummer PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    DG_LICENSE_PUBLIC_KEY="${DG_LICENSE_PUBLIC_KEY}"
-    DG_BUY_URL="${DG_BUY_URL}"
     DG_AGENT_URL="${DG_AGENT_URL}")
 
 target_link_libraries(DeGuevaraDrummer
     PRIVATE
         DrummerData
-        juce::juce_cryptography
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC
@@ -88,13 +76,6 @@ if(DG_BUILD_TOOLS)
     target_include_directories(GrooveBuilder PRIVATE Source)
     target_compile_definitions(GrooveBuilder PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(GrooveBuilder PRIVATE juce::juce_audio_basics PUBLIC juce::juce_recommended_config_flags)
-
-    juce_add_console_app(LicenseTool PRODUCT_NAME "LicenseTool")
-    target_sources(LicenseTool PRIVATE tools/LicenseTool.cpp)
-    target_include_directories(LicenseTool PRIVATE Source)
-    target_compile_definitions(LicenseTool PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
-                                                   DG_LICENSE_PUBLIC_KEY="${DG_LICENSE_PUBLIC_KEY}")
-    target_link_libraries(LicenseTool PRIVATE juce::juce_cryptography PUBLIC juce::juce_recommended_config_flags)
 endif()
 
 # Tests: ctest o ./build/Tests_artefacts/<config>/Tests
@@ -105,7 +86,6 @@ target_sources(Tests PRIVATE
     Tests/TestMain.cpp
     Tests/AnalysisTests.cpp
     Tests/GeneratorTests.cpp
-    Tests/LicenseTests.cpp
     Tests/SamplerTests.cpp
     Tests/MixTests.cpp
     Tests/AgentTests.cpp)
@@ -113,9 +93,8 @@ target_include_directories(Tests PRIVATE Source Tests)
 target_compile_definitions(Tests PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    DG_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/Resources"
-    DG_LICENSE_PUBLIC_KEY="${DG_LICENSE_PUBLIC_KEY}")
-target_link_libraries(Tests PRIVATE juce::juce_audio_formats juce::juce_dsp juce::juce_cryptography
+    DG_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/Resources")
+target_link_libraries(Tests PRIVATE juce::juce_audio_formats juce::juce_dsp
                             PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 add_test(NAME Tests COMMAND Tests)
 
@@ -134,9 +113,7 @@ if(DG_BUILD_TOOLS)
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
         JucePlugin_Name="deGuevara Drummer"
         JUCE_MODAL_LOOPS_PERMITTED=1
-        DG_LICENSE_PUBLIC_KEY="${DG_LICENSE_PUBLIC_KEY}"
-        DG_BUY_URL="${DG_BUY_URL}"
-    DG_AGENT_URL="${DG_AGENT_URL}")
-    target_link_libraries(Render PRIVATE DrummerData juce::juce_cryptography juce::juce_audio_utils juce::juce_dsp
+        DG_AGENT_URL="${DG_AGENT_URL}")
+    target_link_libraries(Render PRIVATE DrummerData juce::juce_audio_utils juce::juce_dsp
                                  PUBLIC juce::juce_recommended_config_flags)
 endif()

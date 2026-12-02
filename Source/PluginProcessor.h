@@ -6,7 +6,6 @@
 #include "core/Performance.h"
 #include "generator/Generator.h"
 #include "groove/GrooveLibrary.h"
-#include "licensing/License.h"
 #include "sampler/DrumSampler.h"
 #include "mix/DrumBus.h"
 #include "agent/DrummerAgent.h"
@@ -63,10 +62,9 @@ public:
     void setSectionIntensity (int section, float offset); // -0.5..0.5 sobre la intensidad global
     void regenerate (bool newVariation);
 
-    // Escribe el MIDI en un temporal y lo devuelve (fichero vacío si no hay batería o no hay licencia)
+    // Escribe el MIDI en un temporal y lo devuelve (fichero vacío si no hay batería)
     juce::File exportMidi();
 
-    licensing::LicenseState& getLicense() { return license; }
 
     // Estado del transporte de Ableton (lo escribe el hilo de audio)
     struct HostInfo
@@ -113,7 +111,6 @@ private:
 
     DrumSampler sampler;
     groove::Library library;
-    licensing::LicenseState license;
 
     SongAnalysis analysis;
     std::shared_ptr<const Performance> performance;
@@ -131,7 +128,6 @@ private:
 
     // Bus de batería: compresión suave y sala corta, como en una mezcla real
     DrumBus bus;
-    double demoSecondsPlayed = 0.0;
 
     // El agente trabaja en su propio hilo, unido al plugin por un puente que se corta al cerrarlo
     // (cerrar el plugin nunca espera a una llamada en curso)
