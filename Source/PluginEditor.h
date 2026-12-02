@@ -49,33 +49,18 @@ private:
         bool dragging = false;
     };
 
-    // Ventana para activar la licencia
-    struct LicensePanel : juce::Component
-    {
-        explicit LicensePanel (DrummerEditor& e);
-        void paint (juce::Graphics&) override;
-        void resized() override;
-        void mouseDown (const juce::MouseEvent&) override;
-        DrummerEditor& editor;
-        juce::TextEditor key;
-        juce::TextButton activate { "Activar" }, close { "Cerrar" }, buy { "Comprar licencia" };
-        juce::Label message;
-    };
-
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void refreshSong();
     void refreshSection();
-    void refreshLicense();
     void chooseFile();
-    void showLicense (bool show);
     juce::String hostStatus() const;
 
     DrummerProcessor& proc;
     theme::LookAndFeel lnf;
     juce::TooltipWindow tooltips { this, 500 };
 
-    juce::TextButton loadButton { "Cargar audio" }, analyseButton { "Analizar" }, licenseButton, variationButton { juce::String::fromUTF8 ("Otra variación") };
+    juce::TextButton loadButton { "Cargar audio" }, analyseButton { "Analizar" }, variationButton { juce::String::fromUTF8 ("Otra variación") };
     juce::TextButton agentButton { juce::String::fromUTF8 ("Hablar con el batería") };
     DragMidiButton dragButton { *this };
     juce::Label fileLabel, infoLabel, startBarLabel;
@@ -92,7 +77,6 @@ private:
     Switch fillSwitch, crashSwitch;
     float sectionEnergy = 0.0f;
 
-    std::unique_ptr<LicensePanel> licensePanel;
     AgentPanel agentPanel { proc };
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String transientMessage, lastHostStatus;

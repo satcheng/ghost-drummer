@@ -1,76 +1,75 @@
 # deGuevara Drummer
 
-Plugin de instrumento (VST3 + AU) para Ableton: un batería virtual que analiza tu toma y toca adaptándose a ella, como si hubiera un batería detrás.
+A virtual drummer for Ableton Live that listens to your song and plays along to it.
 
-## Cómo se usa
-1. Pon el plugin en una pista MIDI de Ableton.
-2. Arrastra al panel la toma, o un bounce de la canción exportado desde el compás 1 (o pulsa «Cargar audio»). El análisis usa el tempo de Ableton.
-3. Elige estilo y ajusta Intensidad, Complejidad, Feel, Humanize y Acentos. Pulsa una sección para cambiar su fill y su crash.
-4. Dale al play: la batería suena sincronizada. Para editarla, arrastra «Arrastrar MIDI a Ableton» a una pista con un Drum Rack.
+Drop in a take (or a bounce of the whole song) and the plugin analyses it: where the accents fall, how the energy moves, and how the song is built (intro, verse, chorus, bridge, outro). Then it plays a drum part that follows the take: the kick locks to the low-end accents, repeated sections sound the same, fills and crashes land at the section changes, and the feel comes from real drummers.
 
-Si la toma no empieza en el compás 1, ajusta «Empieza en el compás».
+VST3 + AU instrument for macOS, built in C++ with JUCE 8.
 
-## Qué hace por dentro
-- **Análisis** (`Source/analysis/`): ataques por semicorchea (spectral flux, total y graves), energía y croma por compás. Estructura por autosimilitud: novedad de Foote, fronteras cada 4 u 8 compases, etiquetas A/B/C y papel de cada parte (intro, estrofa, estribillo, puente, final).
-- **Generador** (`Source/generator/`): compases reales del Groove MIDI Dataset elegidos por estilo, energía y complejidad. Las secciones que se repiten suenan igual. El bombo sigue los acentos graves de la toma, hay crash al entrar y fill al final. Humanize usa el microtiming original del batería.
-- **Sampler** (`Source/sampler/`): kit Big Rusty Drums de 12 piezas, 4 capas de velocity, 2 round robins y choke de hi-hat, embebido en el plugin.
-- **Licencias** (`Source/licensing/`): claves firmadas con RSA, sin servidor. El modo demo se calla 3 s cada minuto y no exporta MIDI.
+> The interface is in Spanish for now.
 
-## Plan
-1. [x] Sampler one-shot
-2. [x] Sincronización con el tempo de Ableton
-3. [x] Cargar audio y analizar: acentos y energía pintados sobre la onda
-4. [x] Generador con grooves del Groove MIDI Dataset, bombo a los acentos e intensidad por energía
-5. [x] Estructura (matriz de autosimilitud) y fills
-6. [x] Humanize y exportación a MIDI (arrastrar a Ableton)
-7. [ ] Agente: indicaciones en lenguaje natural sobre secciones (`Section::intensityOffset`, `fill` y `crash` ya existen para que los dirija)
-8. [ ] Venta: tienda (Lemon Squeezy o Paddle) que firme licencias con `LicenseTool` desde un webhook, y web
-9. [ ] Kit propio grabado (el de ahora es CC0 y lo puede usar cualquiera)
-10. [ ] Windows (VST3)
+## How to use it
+1. Put the plugin on a MIDI track in Ableton.
+2. Drag the take onto the panel, or a bounce of the song exported from bar 1 (or click «Cargar audio»). The analysis uses Ableton's tempo.
+3. Pick a style and set Intensity, Complexity, Feel, Humanize and Accents. Click a section to toggle its fill and crash.
+4. Press play: the drums play in sync. To edit them, drag «Arrastrar MIDI a Ableton» onto a track with a Drum Rack.
 
-## Desarrollo
+If the take doesn't start at bar 1, set «Empieza en el compás».
 
-Requisitos: macOS con Xcode, CMake (`brew install cmake`) y JUCE 8 clonado al lado del proyecto:
+### Talk to the drummer
+«Hablar con el batería» opens a chat where you can ask for changes the way you would ask a drummer: *"calmer in the bridge"*, *"no fill before the chorus"*. It uses Claude through the Anthropic API with your own API key, which is stored only on your machine. The drummer acts through the same controls as the interface: style, global parameters, and per-section intensity, fill and crash.
+
+## How it works
+- **Analysis** (`Source/analysis/`): onsets per sixteenth note (spectral flux, full band and low end), plus energy and chroma per bar. Structure comes from a self-similarity matrix: Foote novelty, boundaries every 4 or 8 bars, A/B/C labels and a role for each part (intro, verse, chorus, bridge, outro).
+- **Generator** (`Source/generator/`, `Source/groove/`): real bars from the Groove MIDI Dataset, chosen by style, energy and complexity. Repeated sections play the same groove, the kick follows the take's low-end accents, and each section gets a crash on entry and a fill at the end. Humanize reuses the original drummer's microtiming.
+- **Sampler** (`Source/sampler/`): a 12-piece kit (Big Rusty Drums) with velocity layers, round robins and hi-hat choke, embedded in the plugin. It runs on the audio thread, so it never allocates or blocks.
+- **Mix** (`Source/mix/`): EQ, parallel compression and a convolution room.
+- **Drummer agent** (`Source/agent/`): Claude API client with strict tools that call into the plugin on the message thread.
+
+## Build
+
+Requirements: macOS with Xcode, CMake (`brew install cmake`) and JUCE 8 cloned next to this repo:
 
 ```bash
 git clone --depth 1 --branch 8.0.15 https://github.com/juce-framework/JUCE.git ../JUCE
 cmake -B build-dev -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
-cmake --build build-dev -j8                     # plugin (se copia a ~/Library/Audio/Plug-Ins) y tests
+cmake --build build-dev -j8                     # plugin (copied to ~/Library/Audio/Plug-Ins) and tests
 ./build-dev/Tests_artefacts/Release/Tests       # tests
-auval -v aumu Dgdr Dgvr                         # validación AU
+auval -v aumu Dgdr Dgvr                         # AU validation
 ```
 
-### Probar sin Ableton
-`Render` ejecuta el plugin completo: analiza, simula el transporte y escribe `bateria.wav`, `mezcla.wav`, `bateria.mid` y `panel.png`.
+### Try it without Ableton
+`Render` runs the whole plugin: it analyses the take, simulates the transport and writes `bateria.wav` (drums), `mezcla.wav` (mix), `bateria.mid` and `panel.png`.
 
 ```bash
 cmake -B build-tools -DDG_BUILD_TOOLS=ON && cmake --build build-tools --target Render -j8
-build-tools/Render_artefacts/Release/Render.app/Contents/MacOS/Render toma.wav 110 salida/ [estilo 0-5] [compás]
+build-tools/Render_artefacts/Release/Render.app/Contents/MacOS/Render take.wav 110 out/ [style 0-5] [start bar]
 ```
 
-### Recursos (`Resources/`)
-Se generan con las herramientas de `tools/` y están en el repo. Solo hace falta regenerarlos si cambian los datos de origen:
+### Resources (`Resources/`)
+They are generated with the tools in `tools/` and committed to the repo. You only need to rebuild them if the source data changes:
 
 ```bash
-tools/fetch_kit.sh                                                         # samples a tools/data/brd
+tools/fetch_kit.sh                                                         # samples into tools/data/brd
 build-tools/KitBuilder_artefacts/Release/KitBuilder tools/data/brd Resources/kit
-# Groove MIDI Dataset (solo MIDI) descomprimido en tools/data/gmd:
+# Groove MIDI Dataset (MIDI only) unzipped into tools/data/gmd:
 # https://storage.googleapis.com/magentadata/datasets/groove/groove-v1.0.0-midionly.zip
 build-tools/GrooveBuilder_artefacts/Release/GrooveBuilder tools/data/gmd/groove Resources/grooves.bin
 ```
 
-### Licencias
-- La clave pública está en `Resources/license_public_key.txt`. La privada **no va al repo**: está en `~/.deguevara/license-private.key`. Haz copia en el gestor de contraseñas: si se pierde, las licencias vendidas siguen valiendo, pero no se pueden firmar nuevas sin cambiar la pública.
-- Firmar una licencia: `build-tools/LicenseTool_artefacts/Release/LicenseTool sign ~/.deguevara/license-private.key cliente@correo.com`
-- `-DDG_BUY_URL=https://...` añade el botón «Comprar licencia».
+### Installer
+`scripts/package.sh` builds `dist/deGuevara-Drummer-<version>.pkg` (universal, VST3 + AU). For macOS to open it on other machines it has to be signed and notarized with an Apple Developer account (see the variables at the top of the script).
 
-### Instalador
-`scripts/package.sh` genera `dist/deGuevara-Drummer-<versión>.pkg` (universal, VST3 + AU). Para que macOS lo abra en otros ordenadores, el instalador tiene que estar firmado y notarizado con una cuenta de Apple Developer (variables al principio del script).
+## Roadmap
+- [ ] MCP server: control the drummer from Claude, a terminal or any MCP client
+- [ ] Listen to the song from Ableton through a sidechain, without exporting
+- [ ] Drummer personas («play like…»)
+- [ ] Windows (VST3)
 
-## Competencia
-- **EZdrummer 3, Bandmate** (Toontrack): analiza audio o MIDI, propone grooves de su biblioteca y ajusta el bombo a los transitorios. Trabaja por fragmentos: las secciones se recortan a mano.
-- **Logic Pro, Drummer / Session Players**: «Follow» alinea bombo y caja con otra pista. Solo en Logic y configurado región a región.
-- **Hueco**: entender la canción completa (estructura y arreglo automáticos), nativo de Ableton y dirigible con texto.
+## How it compares
+- **EZdrummer 3, Bandmate** (Toontrack): analyses audio or MIDI, suggests grooves from its library and aligns the kick to transients. It works on fragments: sections are cut by hand.
+- **Logic Pro Drummer / Session Players**: «Follow» aligns kick and snare to another track. Logic only, set up region by region.
+- **deGuevara Drummer**: understands the whole song (structure and arrangement are automatic), runs natively in Ableton and can be directed in plain language.
 
-## Créditos
-Ver [CREDITS.md](CREDITS.md). Boceto del panel en Claude Design: https://claude.ai/artifact/RsoW2qEPdmYAx3tS42hvWe
+## License
+[AGPL-3.0](LICENSE). Third-party data and libraries: see [CREDITS.md](CREDITS.md).

@@ -1,17 +1,15 @@
-# Créditos y licencias de terceros
+# Credits and third-party licenses
 
 ## Groove MIDI Dataset
-Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck y David Bamman. «Learning to Groove with Inverse Sequence Transformations». ICML 2019.
+Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck and David Bamman. "Learning to Groove with Inverse Sequence Transformations". ICML 2019.
 https://magenta.tensorflow.org/datasets/groove
 
-Licencia [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). `Resources/grooves.bin` es una conversión del dataset: compases de 4/4 agrupados por estilo y mapeados al kit del plugin.
-
-La atribución tiene que aparecer en la web de venta y en la documentación del producto.
+License: [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). `Resources/grooves.bin` is derived from the dataset: 4/4 bars grouped by style and mapped to the plugin's kit.
 
 ## Big Rusty Drums
 Karoryfer Samples. https://github.com/sfzinstruments/karoryfer.big-rusty-drums
 
-Licencia [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (dominio público). `Resources/kit/` es una mezcla de sus micros cercanos y overheads, recortada y normalizada.
+License: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (public domain). `Resources/kit/` is a mix of its close mics and overheads, trimmed and normalised.
 
 ## JUCE
-https://juce.com. Antes de vender hay que revisar la licencia de JUCE 8: es gratis por debajo de un límite de ingresos y de pago por encima. La alternativa es AGPLv3.
+https://juce.com. Used under the [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html), the same license as this project.

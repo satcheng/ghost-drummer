@@ -20,7 +20,6 @@ const juce::String style = "style", intensity = "intensity", complexity = "compl
 }
 
 constexpr double maxAudioMinutes = 20.0;
-constexpr double demoPlaySeconds = 60.0, demoMuteSeconds = 3.0; // modo demo: 3 s de silencio cada minuto
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 {
@@ -267,16 +266,8 @@ void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (ppq)
         host.ppq = *ppq;
 
-    // Modo demo: silencios periódicos mientras suena la batería generada
-    bool demoMute = false;
-    if (isPlaying && ! license.isLicensed())
-    {
-        demoSecondsPlayed += numSamples / currentSampleRate;
-        demoMute = std::fmod (demoSecondsPlayed, demoPlaySeconds + demoMuteSeconds) > demoPlaySeconds;
-    }
-
     // Golpes de la interpretación que caen en este bloque
-    if (isPlaying && ppq && ! demoMute)
+    if (isPlaying && ppq)
     {
         const juce::GenericScopedTryLock<juce::SpinLock> lock (playLock);
         if (lock.isLocked() && playing != nullptr)
@@ -377,7 +368,11 @@ void DrummerProcessor::setSectionIntensity (int section, float offset)
 // El batería con el que se habla
 juce::File DrummerProcessor::agentKeyFile()
 {
-    return licensing::LicenseState::file().getSiblingFile ("anthropic-key.txt");
+    auto base = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
+   #if JUCE_MAC
+    base = base.getChildFile ("Application Support"); // en macOS lo anterior es ~/Library
+   #endif
+    return base.getChildFile ("deGuevara").getChildFile ("Drummer").getChildFile ("anthropic-key.txt");
 }
 
 void DrummerProcessor::setAgentKey (const juce::String& key)
@@ -566,7 +561,7 @@ void DrummerProcessor::handleAsyncUpdate()
 
 juce::File DrummerProcessor::exportMidi()
 {
-    if (performance == nullptr || performance->hits.empty() || ! license.isLicensed())
+    if (performance == nullptr || performance->hits.empty())
         return {};
 
     auto name = audioFile.getFileNameWithoutExtension();
