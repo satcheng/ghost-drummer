@@ -6,7 +6,6 @@
 #include <BinaryData.h>
 #include <map>
 #include <mutex>
-#include <thread>
 #if JUCE_MAC || JUCE_LINUX
  #include <sys/stat.h>
 #endif
@@ -166,7 +165,15 @@ struct DrummerProcessor::AgentLink : agent::Controls, std::enable_shared_from_th
             }
             done->signal();
         });
-        return done->wait (5000) ? *result : juce::String::fromUTF8 ("El plugin no responde.");
+        // Espera a trozos para salir enseguida si se cierra el plugin
+        for (int waited = 0; waited < 5000; waited += 50)
+        {
+            if (done->wait (50))
+                return *result;
+            if (juce::Thread::currentThreadShouldExit())
+                return juce::String::fromUTF8 ("El plugin se ha cerrado.");
+        }
+        return juce::String::fromUTF8 ("El plugin no responde.");
     }
 
     juce::var describeSong() override
@@ -201,6 +208,7 @@ DrummerProcessor::DrummerProcessor()
     agentLink = std::make_shared<AgentLink>();
     agentLink->owner = this;
     agentLink->conversation = std::make_unique<agent::Conversation> (*agentLink, agent::httpTransport());
+    agentWorker = std::make_unique<agent::Worker> (*agentLink->conversation);
     agentKey = agentKeyFile().loadFileAsString().trim();
 
     missingSamples = sampler.loadKit (embeddedSample);
@@ -212,6 +220,8 @@ DrummerProcessor::DrummerProcessor()
 
 DrummerProcessor::~DrummerProcessor()
 {
+    // Corta la petición del agente en curso y espera a que su hilo termine
+    agentWorker.reset();
     {
         // Corta el puente: una llamada del agente en curso termina sin tocar el plugin
         std::lock_guard<std::mutex> lock (agentLink->mutex);
@@ -409,11 +419,8 @@ void DrummerProcessor::askDrummer (const juce::String& message)
     agent::Config config;
     config.apiKey = agentKey;
     config.baseUrl = DG_AGENT_URL;
-    std::thread ([link = agentLink, config, text]
+    const bool started = agentWorker->start (text, config, [link = agentLink] (const juce::String& reply, const juce::String& error, agent::Usage usage)
     {
-        juce::String error;
-        const auto reply = link->conversation->send (text, config, error);
-        const auto usage = link->conversation->usage();
         juce::MessageManager::callAsync ([link, reply, error, usage]
         {
             std::lock_guard<std::mutex> lock (link->mutex);
@@ -425,7 +432,13 @@ void DrummerProcessor::askDrummer (const juce::String& message)
                 p->sendChangeMessage();
             }
         });
-    }).detach();
+    });
+    if (! started)
+    {
+        chat.push_back ({ true, juce::String::fromUTF8 ("Sigo con lo anterior: prueba en un momento.") });
+        drummerThinking = false;
+        sendChangeMessage();
+    }
 }
 
 juce::var DrummerProcessor::describeSongForAgent() const

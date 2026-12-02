@@ -223,7 +223,9 @@ Transport httpTransport()
         auto options = juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inPostData)
                            .withExtraHeaders (headerText)
                            .withConnectionTimeoutMs (90000)
-                           .withStatusCode (&status);
+                           .withStatusCode (&status)
+                           // Se llama mientras se espera la respuesta: false la corta si el hilo tiene que salir
+                           .withProgressCallback ([] (int, int) { return ! juce::Thread::currentThreadShouldExit(); });
         auto stream = juce::URL (url).withPOSTData (body).createInputStream (options);
         if (stream == nullptr)
         {
@@ -236,5 +238,31 @@ Transport httpTransport()
             error = "Respuesta no válida del servicio (" + juce::String (status) + ")";
         return parsed;
     };
+}
+
+Worker::Worker (Conversation& c) : juce::Thread ("Drummer agent"), conversation (c) {}
+
+Worker::~Worker()
+{
+    stopThread (stopTimeoutMs);
+}
+
+bool Worker::start (const juce::String& newText, const Config& newConfig, Done newOnDone)
+{
+    // Si la anterior ya ha respondido, el hilo está terminando: se le deja acabar
+    if (! waitForThreadToExit (1000))
+        return false;
+    text = newText;
+    config = newConfig;
+    onDone = std::move (newOnDone);
+    return startThread();
+}
+
+void Worker::run()
+{
+    juce::String error;
+    const auto reply = conversation.send (text, config, error);
+    if (! threadShouldExit())
+        onDone (reply, error, conversation.usage());
 }
 } // namespace agent

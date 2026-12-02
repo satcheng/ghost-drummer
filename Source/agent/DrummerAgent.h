@@ -69,4 +69,29 @@ private:
     juce::Array<juce::var> messages;
     Usage total;
 };
+
+// Hilo propio del batería: hace send() fuera del hilo de mensajes. Al destruirlo pide salir, corta
+// la petición HTTP en curso (httpTransport lo comprueba) y espera poco; si ya se ha pedido salir,
+// no avisa con la respuesta.
+class Worker : private juce::Thread
+{
+public:
+    using Done = std::function<void (const juce::String& reply, const juce::String& error, Usage usage)>;
+
+    explicit Worker (Conversation& conversation);
+    ~Worker() override;
+
+    // Lanza una petición; onDone se llama en el hilo del batería. false si sigue otra en curso.
+    bool start (const juce::String& text, const Config& config, Done onDone);
+
+    static constexpr int stopTimeoutMs = 1500;
+
+private:
+    void run() override;
+
+    Conversation& conversation;
+    juce::String text;
+    Config config;
+    Done onDone;
+};
 } // namespace agent
