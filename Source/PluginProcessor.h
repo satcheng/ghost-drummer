@@ -8,11 +8,19 @@
 #include "groove/GrooveLibrary.h"
 #include "sampler/DrumSampler.h"
 #include "mix/DrumBus.h"
-#include "agent/DrummerAgent.h"
-#include <mutex>
+#include "agent/Session.h"
+#include "control/Controls.h"
+
+// Identificadores de los parámetros del plugin (se guardan en el proyecto: no cambiarlos)
+namespace paramid
+{
+inline const juce::String style = "style", intensity = "intensity", complexity = "complexity", feel = "feel",
+                          humanize = "humanize", follow = "follow", startBar = "startBar", volume = "volume", room = "room";
+}
 
 class DrummerProcessor : public juce::AudioProcessor,
                          public juce::ChangeBroadcaster,   // avisa a la interfaz de cambios en canción o batería
+                         public control::Controls,         // lo que pueden cambiar el chat y el MCP
                          private juce::AudioProcessorValueTreeState::Listener,
                          private juce::AsyncUpdater
 {
@@ -78,18 +86,14 @@ public:
 
     juce::StringArray missingSamples;
 
-    // ---- El batería con el que se habla (todo desde el hilo de mensajes) ----
-    struct ChatLine
-    {
-        bool fromDrummer;
-        juce::String text;
-    };
-    const std::vector<ChatLine>& getChat() const { return chat; }
-    bool isDrummerThinking() const { return drummerThinking; }
-    void askDrummer (const juce::String& text);
-    bool hasAgentKey() const { return agentKey.isNotEmpty(); }
-    void setAgentKey (const juce::String& key); // se guarda en este ordenador, no en el proyecto
-    agent::Usage getAgentUsage() const { return agentUsage; }
+    // ---- control::Controls (hilo de mensajes; desde otro hilo, a través de un control::Bridge) ----
+    juce::var describeSong() override;
+    juce::String setStyle (const juce::String& style) override;
+    juce::String setGlobal (const juce::String& name, double value) override;
+    juce::String setSection (int section, const juce::String& setting, double value) override;
+
+    // El batería con el que se habla (hilo de mensajes)
+    agent::Session& getDrummer() { return *drummer; }
 
 private:
     void parameterChanged (const juce::String& id, float value) override;
@@ -97,12 +101,6 @@ private:
     generator::Params currentParams() const;
     void setAnalysis (SongAnalysis newAnalysis);
     void publish (std::shared_ptr<const Performance> perf);
-
-    // Lo que hace el agente, en el hilo de mensajes. Devuelven "" o el error para el agente.
-    juce::var describeSongForAgent() const;
-    juce::String setStyleForAgent (const juce::String& style);
-    juce::String setParameterForAgent (const juce::String& name, double value);
-    juce::String setSectionForAgent (int section, const juce::String& setting, double value);
 
     class AnalysisJob;
     std::unique_ptr<AnalysisJob> job;
@@ -129,16 +127,9 @@ private:
     // Bus de batería: compresión suave y sala corta, como en una mezcla real
     DrumBus bus;
 
-    // El agente trabaja en su propio hilo, unido al plugin por un puente que se corta al cerrarlo.
-    // Cerrar el plugin corta la petición en curso y espera a que el hilo termine (poco tiempo).
-    struct AgentLink;
-    std::shared_ptr<AgentLink> agentLink;
-    std::unique_ptr<agent::Worker> agentWorker;
-    std::vector<ChatLine> chat;
-    bool drummerThinking = false;
-    juce::String agentKey;
-    agent::Usage agentUsage;
-    static juce::File agentKeyFile();
+    // El chat llama a los controles desde su hilo, por un puente que se corta al cerrar el plugin
+    std::shared_ptr<control::Bridge> bridge;
+    std::unique_ptr<agent::Session> drummer;
     double currentSampleRate = 44100.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrummerProcessor)

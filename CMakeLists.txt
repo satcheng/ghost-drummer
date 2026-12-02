@@ -32,7 +32,9 @@ set(CORE_SOURCES
     Source/analysis/AudioFile.cpp
     Source/analysis/Structure.cpp
     Source/generator/Generator.cpp
-    Source/agent/DrummerAgent.cpp)
+    Source/control/Controls.cpp
+    Source/agent/DrummerAgent.cpp
+    Source/agent/Session.cpp)
 
 # Kit y biblioteca de grooves embebidos en el plugin
 file(GLOB KIT_SAMPLES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Resources/kit/*.flac")
@@ -41,6 +43,7 @@ juce_add_binary_data(DrummerData SOURCES ${KIT_SAMPLES} Resources/grooves.bin)
 target_sources(DeGuevaraDrummer PRIVATE
     ${CORE_SOURCES}
     Source/PluginProcessor.cpp
+    Source/PluginControls.cpp
     Source/PluginEditor.cpp
     Source/ui/SongView.cpp
     Source/ui/AgentPanel.cpp)
@@ -90,13 +93,15 @@ target_sources(Tests PRIVATE
     Tests/GeneratorTests.cpp
     Tests/SamplerTests.cpp
     Tests/MixTests.cpp
-    Tests/AgentTests.cpp)
+    Tests/AgentTests.cpp
+    Tests/ControlTests.cpp)
 target_include_directories(Tests PRIVATE Source Tests)
 target_compile_definitions(Tests PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    DG_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/Resources")
-target_link_libraries(Tests PRIVATE juce::juce_audio_formats juce::juce_dsp
+    DG_RESOURCES_DIR="${CMAKE_SOURCE_DIR}/Resources"
+    JUCE_MODAL_LOOPS_PERMITTED=1)
+target_link_libraries(Tests PRIVATE juce::juce_audio_formats juce::juce_dsp juce::juce_events
                             PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 add_test(NAME Tests COMMAND Tests)
 
@@ -106,6 +111,7 @@ if(DG_BUILD_TOOLS)
     target_sources(Render PRIVATE
         ${CORE_SOURCES}
         Source/PluginProcessor.cpp
+        Source/PluginControls.cpp
         Source/PluginEditor.cpp
         Source/ui/SongView.cpp
         Source/ui/AgentPanel.cpp

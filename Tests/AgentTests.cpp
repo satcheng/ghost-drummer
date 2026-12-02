@@ -14,7 +14,7 @@ struct FakeControls : agent::Controls
         return juce::var (o);
     }
     juce::String setStyle (const juce::String& s) override { calls.add ("style " + s); return {}; }
-    juce::String setParameter (const juce::String& n, double v) override { calls.add (n + " " + juce::String (v, 2)); return {}; }
+    juce::String setGlobal (const juce::String& n, double v) override { calls.add (n + " " + juce::String (v, 2)); return {}; }
     juce::String setSection (int s, const juce::String& what, double v) override
     {
         if (s > 3)
@@ -126,6 +126,31 @@ public:
             expectEquals (results.size(), 3);
             for (auto& r : results)
                 expect ((bool) r["is_error"]);
+        }
+
+        beginTest ("Solo recuerda los últimos mensajes, sin partir un intercambio");
+        {
+            FakeControls controls;
+            FakeApi api;
+            agent::Conversation chat (controls, api.transport());
+            for (int i = 0; i < agent::Conversation::maxExchanges + 5; ++i)
+            {
+                // Uno de cada tres usa herramientas: su resultado tiene que seguir junto a su tool_use
+                if (i % 3 == 0)
+                    api.replies.add (juce::String::fromUTF8 (toolTurn));
+                api.replies.add (juce::String::fromUTF8 (finalTurn));
+                juce::String error;
+                chat.send ("Mensaje " + juce::String (i), config, error);
+                expect (error.isEmpty(), error);
+            }
+            const auto& h = chat.history();
+            int texts = 0;
+            for (auto& m : h)
+                if (m["role"].toString() == "user" && m["content"].isString())
+                    ++texts;
+            expectEquals (texts, agent::Conversation::maxExchanges);
+            expect (h[0]["role"].toString() == "user" && h[0]["content"].isString(), "empieza por un mensaje del músico");
+            expectEquals (h[0]["content"].toString(), "Mensaje " + juce::String (5));
         }
 
         beginTest ("Petición: modelo, cabeceras y herramientas estrictas");

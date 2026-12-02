@@ -1,6 +1,6 @@
 #include "AgentPanel.h"
 #include "Theme.h"
-#include "PluginProcessor.h"
+#include "agent/Session.h"
 
 namespace
 {
@@ -12,7 +12,7 @@ double costUsd (const agent::Usage& u)
 }
 } // namespace
 
-AgentPanel::AgentPanel (DrummerProcessor& p) : proc (p)
+AgentPanel::AgentPanel (agent::Session& s) : session (s)
 {
     title.setText (juce::String::fromUTF8 ("Hablar con el batería"), juce::dontSendNotification);
     title.setFont (theme::title (17.0f));
@@ -44,19 +44,23 @@ AgentPanel::AgentPanel (DrummerProcessor& p) : proc (p)
     keyButton.setButtonText ("Guardar clave");
     keyButton.onClick = [this]
     {
-        proc.setAgentKey (keyInput.getText());
+        session.setKey (keyInput.getText());
         keyInput.clear();
         editingKey = false;
         refresh();
     };
     changeKeyButton.setButtonText ("Cambiar clave");
     changeKeyButton.onClick = [this] { editingKey = true; refresh(); };
+    newButton.setButtonText (juce::String::fromUTF8 ("Nueva conversación"));
+    newButton.setTooltip (juce::String::fromUTF8 ("Olvida lo hablado: cada mensaje vuelve a costar poco"));
+    newButton.onClick = [this] { session.newConversation(); };
     closeButton.onClick = [this] { if (onClose) onClose(); };
 
     for (juce::Component* c : { (juce::Component*) &title, (juce::Component*) &status, (juce::Component*) &keyHelp,
                                 (juce::Component*) &history, (juce::Component*) &input, (juce::Component*) &keyInput,
                                 (juce::Component*) &sendButton, (juce::Component*) &keyButton,
-                                (juce::Component*) &changeKeyButton, (juce::Component*) &closeButton })
+                                (juce::Component*) &changeKeyButton, (juce::Component*) &newButton,
+                                (juce::Component*) &closeButton })
         addAndMakeVisible (c);
     refresh();
 }
@@ -70,13 +74,14 @@ void AgentPanel::showKeyForm (bool show)
     input.setVisible (! show);
     sendButton.setVisible (! show);
     changeKeyButton.setVisible (! show);
+    newButton.setVisible (! show);
 }
 
 void AgentPanel::refresh()
 {
-    showKeyForm (editingKey || ! proc.hasAgentKey());
+    showKeyForm (editingKey || ! session.hasKey());
 
-    const auto& chat = proc.getChat();
+    const auto& chat = session.lines();
     if (chat.size() != shownLines)
     {
         shownLines = chat.size();
@@ -91,10 +96,11 @@ void AgentPanel::refresh()
         history.moveCaretToEnd();
     }
 
-    const bool thinking = proc.isDrummerThinking();
+    const bool thinking = session.isThinking();
     input.setEnabled (! thinking);
     sendButton.setEnabled (! thinking);
-    const auto cost = costUsd (proc.getAgentUsage());
+    newButton.setEnabled (! thinking && ! chat.empty());
+    const auto cost = costUsd (session.usage());
     status.setText (thinking ? juce::String::fromUTF8 ("El batería está pensando…")
                              : cost > 0.0 ? juce::String::fromUTF8 ("Gasto de esta sesión: ~") + juce::String (cost, 3) + " $"
                                           : juce::String(),
@@ -104,10 +110,10 @@ void AgentPanel::refresh()
 void AgentPanel::send()
 {
     const auto text = input.getText().trim();
-    if (text.isEmpty() || proc.isDrummerThinking())
+    if (text.isEmpty() || session.isThinking())
         return;
     input.clear();
-    proc.askDrummer (text);
+    session.ask (text);
 }
 
 void AgentPanel::paint (juce::Graphics& g)
@@ -144,7 +150,10 @@ void AgentPanel::resized()
     row.removeFromRight (8);
     input.setBounds (row);
     r.removeFromBottom (8);
-    changeKeyButton.setBounds (r.removeFromBottom (24).removeFromRight (120));
+    auto links = r.removeFromBottom (24);
+    changeKeyButton.setBounds (links.removeFromRight (120));
+    links.removeFromRight (8);
+    newButton.setBounds (links.removeFromRight (160));
     r.removeFromBottom (6);
     history.setBounds (r);
 }
