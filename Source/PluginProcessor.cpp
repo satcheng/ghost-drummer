@@ -48,6 +48,9 @@ std::unique_ptr<juce::InputStream> embeddedSample (const juce::String& fileName)
         return std::make_unique<juce::MemoryInputStream> (data, (size_t) size, false);
     return nullptr;
 }
+// Nombre de la toma cuando viene del sidechain
+const juce::String listenedName = "Sidechain";
+
 // Clave de la API de Anthropic: en este ordenador, nunca en el proyecto
 juce::File agentKeyFile()
 {
@@ -67,8 +70,16 @@ class DrummerProcessor::AnalysisJob : public juce::Thread
 public:
     AnalysisJob (DrummerProcessor& p, juce::File f, double songBpm, int songBeatsPerBar)
         : juce::Thread ("deGuevara analysis"), owner (p), alive (p.alive), run_ (p.analysisRun),
-          file (std::move (f)), bpm (songBpm), beatsPerBar (songBeatsPerBar)
+          file (std::move (f)), name (file.getFileName()), bpm (songBpm), beatsPerBar (songBeatsPerBar)
     {
+    }
+
+    // Lo escuchado por el sidechain, ya en mono
+    AnalysisJob (DrummerProcessor& p, analysis::MonoAudio heard, double songBpm, int songBeatsPerBar)
+        : juce::Thread ("deGuevara analysis"), owner (p), alive (p.alive), run_ (p.analysisRun),
+          name (listenedName), bpm (songBpm), beatsPerBar (songBeatsPerBar)
+    {
+        preloaded = std::move (heard);
     }
 
     ~AnalysisJob() override { stopThread (10000); }
@@ -78,14 +89,17 @@ public:
         SongAnalysis result;
         juce::String error;
         {
-            juce::AudioFormatManager fm;
-            fm.registerBasicFormats();
-            std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
-            std::optional<analysis::MonoAudio> mono;
-            if (reader == nullptr)
-                error = i18n::tr ("Can't read %1 (use WAV, AIFF, FLAC, MP3 or OGG)", file.getFileName());
-            else
-                mono = analysis::readMono (*reader, error, [this] { return threadShouldExit(); });
+            std::optional<analysis::MonoAudio> mono = std::move (preloaded);
+            if (! mono)
+            {
+                juce::AudioFormatManager fm;
+                fm.registerBasicFormats();
+                std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
+                if (reader == nullptr)
+                    error = i18n::tr ("Can't read %1 (use WAV, AIFF, FLAC, MP3 or OGG)", file.getFileName());
+                else
+                    mono = analysis::readMono (*reader, error, [this] { return threadShouldExit(); });
+            }
             if (mono)
             {
                 analysis::Options opt;
@@ -95,7 +109,7 @@ public:
                 result = analysis::analyze (mono->samples, mono->sampleRate, opt);
                 if (! threadShouldExit())
                 {
-                    result.fileName = file.getFileName();
+                    result.fileName = name;
                     structure::detectSections (result);
                     if (! result.isValid())
                         error = i18n::tr ("The audio is too short to analyse");
@@ -126,13 +140,19 @@ private:
     std::shared_ptr<bool> alive;
     int run_;
     juce::File file;
+    std::optional<analysis::MonoAudio> preloaded;
+    juce::String name;
     double bpm;
     int beatsPerBar;
 };
 
 // ---------------------------------------------------------------------------
 DrummerProcessor::DrummerProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor (BusesProperties()
+                          // Una sola entrada: el sidechain. En VST3 se marca como auxiliar
+                          // (getVST3ClientExtensions); si fuera la principal, Live no le manda audio
+                          .withInput ("Sidechain", juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       params (*this, nullptr, "deGuevaraDrummer", createLayout())
 {
     for (auto* p : { &id::style, &id::intensity, &id::complexity, &id::feel, &id::humanize, &id::follow, &id::startBar })
@@ -143,6 +163,9 @@ DrummerProcessor::DrummerProcessor()
     bridge = std::make_shared<control::Bridge> (*this);
     drummer = std::make_unique<agent::Session> (*bridge, agent::httpTransport(), agentKeyFile(), DG_AGENT_URL);
     drummer->onChange = [this] { sendChangeMessage(); };
+
+    recorder.prepare (44100.0);
+    startTimerHz (10);
 
     missingSamples = sampler.loadKit (embeddedSample);
     jassert (missingSamples.isEmpty());
@@ -160,10 +183,13 @@ DrummerProcessor::~DrummerProcessor()
     alive.reset();
     job.reset();
     cancelPendingUpdate();
+    stopTimer();
 }
 
 void DrummerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    if (std::abs (sampleRate - currentSampleRate) > 0.5)
+        recorder.prepare (sampleRate); // otra frecuencia: lo escuchado ya no cuadra
     currentSampleRate = sampleRate;
     sampler.prepare (sampleRate);
 
@@ -172,14 +198,18 @@ void DrummerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
 bool DrummerProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    const auto out = layouts.getMainOutputChannelSet();
-    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
+    auto monoOrStereo = [] (const juce::AudioChannelSet& set, bool canBeOff)
+    {
+        return set == juce::AudioChannelSet::stereo() || set == juce::AudioChannelSet::mono() || (canBeOff && set.isDisabled());
+    };
+    if (! monoOrStereo (layouts.getMainOutputChannelSet(), false) || layouts.inputBuses.size() != 1)
+        return false;
+    return monoOrStereo (layouts.getChannelSet (true, 0), true);
 }
 
 void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
-    buffer.clear();
     const int numSamples = buffer.getNumSamples();
 
     // Transporte de Ableton
@@ -204,6 +234,22 @@ void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     host.playing = isPlaying;
     if (ppq)
         host.ppq = *ppq;
+
+    // Escucha lo que entra por el sidechain, en su sitio de la canción (antes de borrar el buffer,
+    // que comparte canales con la entrada)
+    {
+        auto* side = getBus (true, 0);
+        const int channels = side != nullptr && side->isEnabled() ? side->getNumberOfChannels() : 0;
+        sidechain.channels = channels;
+        if (channels > 0)
+        {
+            const auto in = getBusBuffer (buffer, true, 0);
+            sidechain.peak = juce::jmax (sidechain.peak.load(), in.getMagnitude (0, numSamples));
+            if (isPlaying && ppq && *ppq >= 0.0 && bpm > 0.0)
+                recorder.write (in, (int64_t) std::llround (*ppq * 60.0 / bpm * currentSampleRate), bpm);
+        }
+    }
+    buffer.clear();
 
     // Golpes de la interpretación que caen en este bloque
     if (isPlaying && ppq)
@@ -264,6 +310,66 @@ void DrummerProcessor::analyseFile (const juce::File& file)
     sendChangeMessage();
 
     job = std::make_unique<AnalysisJob> (*this, file, host.bpm.load(), 4);
+    job->startThread();
+}
+
+void DrummerProcessor::timerCallback()
+{
+    // Al parar Ableton, si ha entrado algo nuevo por el sidechain, se analiza
+    const bool nowPlaying = host.playing.load();
+    const bool stopped = wasPlaying && ! nowPlaying;
+    wasPlaying = nowPlaying;
+    if (nowPlaying && recorder.heardSignal() && status != Status::Analysing)
+        sendChangeMessage(); // la interfaz muestra cuánto lleva escuchado
+    if (stopped && hasNewMaterial())
+        analyseListened();
+}
+
+bool DrummerProcessor::hasNewMaterial() const
+{
+    // Volver a escuchar lo ya analizado no cuenta: se perderían los cambios hechos a las secciones.
+    // Cuenta un compás nuevo, o empezar de cero (otro tempo, o borrado).
+    if (! recorder.heardSignal())
+        return false;
+    const double bar = 4.0 * 60.0 / juce::jmax (1.0, host.bpm.load());
+    return recorder.generation() != analysedGeneration || recorder.recordedSeconds() > analysedSeconds + bar;
+}
+
+bool DrummerProcessor::isListening() const
+{
+    return host.playing.load() && hasNewMaterial();
+}
+
+void DrummerProcessor::analyseListened()
+{
+    analysedGeneration = recorder.generation();
+    analysedSeconds = recorder.recordedSeconds();
+    auto take = recorder.copy();
+    const double seconds = take.samples.getNumSamples() / juce::jmax (1.0, take.sampleRate);
+    if (seconds < 4.0 * 4.0 * 60.0 / juce::jmax (1.0, take.bpm)) // menos de 4 compases: nada que analizar
+        return;
+
+    const int num = host.numerator.load(), den = host.denominator.load();
+    if (num != 4 || den != 4)
+    {
+        status = Status::Error;
+        statusText = i18n::tr ("Only 4/4 for now: the song is in %1/%2", num, den);
+        sendChangeMessage();
+        return;
+    }
+
+    job.reset();
+    ++analysisRun;
+    audioFile = juce::File();
+    // Lo escuchado empieza en el compás 1 de Ableton
+    if (auto* p = params.getParameter (id::startBar))
+        p->setValueNotifyingHost (p->convertTo0to1 (1.0f));
+    status = Status::Analysing;
+    statusText = i18n::tr ("Analysing what it heard at %1 BPM...", juce::String (take.bpm, 1));
+    sendChangeMessage();
+
+    analysis::MonoAudio mono { std::move (take.samples), take.sampleRate };
+    job = std::make_unique<AnalysisJob> (*this, std::move (mono), take.bpm, 4);
     job->startThread();
 }
 

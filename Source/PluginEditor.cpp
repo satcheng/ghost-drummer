@@ -160,6 +160,8 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
     {
         if (proc.getAudioFile().existsAsFile())
             proc.analyseFile (proc.getAudioFile());
+        else if (proc.getRecorder().heardSignal())
+            proc.analyseListened();
         else
             chooseFile();
     };
@@ -310,7 +312,7 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.setFont (theme::body (13.0f));
     const auto text = transientTicks > 0 ? transientMessage
                     : st == DrummerProcessor::Status::Analysing || st == DrummerProcessor::Status::Error ? proc.getStatusText()
-                    : hostStatus();
+                    : lastHostStatus; // se calcula en el timer: hostStatus() consume el pico del sidechain
     g.drawFittedText (text, pill, juce::Justification::centredLeft, 1);
 
     // Paneles
@@ -564,9 +566,25 @@ juce::String DrummerEditor::hostStatus() const
     const auto& h = proc.host;
     if (! h.known.load())
         return i18n::tr ("No DAW transport \xc2\xb7 120 BPM");
+    if (h.playing.load() && ! proc.isListening())
+    {
+        // Sonando pero sin escuchar: dice por qué, para poder arreglarlo desde Ableton
+        const float peak = proc.sidechain.peak.exchange (0.0f);
+        if (proc.sidechain.channels.load() == 0)
+            return i18n::tr ("Sidechain off: pick the take's track in the plugin's Sidechain");
+        if (peak < 1.0e-4f)
+            return i18n::tr ("The sidechain is silent: check the take's track and Pre FX");
+    }
+    if (proc.isListening())
+    {
+        const int secs = (int) proc.getRecorder().recordedSeconds();
+        return i18n::tr ("Listening to the sidechain \xc2\xb7 %1", juce::String::formatted ("%d:%02d", secs / 60, secs % 60));
+    }
     auto s = i18n::tr ("Synced to Ableton \xc2\xb7 %1 BPM \xc2\xb7 %2/%3", juce::String (h.bpm.load(), 1), h.numerator.load(), h.denominator.load());
     const auto& a = proc.getAnalysis();
-    if (a.isValid() && std::abs (a.bpm - h.bpm.load()) > 0.05)
+    if (a.isValid() && std::abs (a.bpm - h.bpm.load()) > 0.05 && ! proc.getAudioFile().existsAsFile())
+        s = i18n::tr ("Tempo changed (%1 \xe2\x86\x92 %2 BPM): play the song again", juce::String (a.bpm, 1), juce::String (h.bpm.load(), 1));
+    else if (a.isValid() && std::abs (a.bpm - h.bpm.load()) > 0.05)
         s = i18n::tr ("Tempo changed (%1 \xe2\x86\x92 %2 BPM): press Analyse", juce::String (a.bpm, 1), juce::String (h.bpm.load(), 1));
     return s;
 }

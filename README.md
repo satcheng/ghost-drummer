@@ -10,7 +10,8 @@ The interface is in English, or in Spanish when the system language is Spanish.
 
 ## How to use it
 1. Put the plugin on a MIDI track in Ableton.
-2. Drag the take onto the panel, or a bounce of the song exported from bar 1 (or click **Load audio**). The analysis uses Ableton's tempo.
+2. In the plugin's **Sidechain** selector, pick the track with your take (or the master). Play the song from bar 1: the plugin listens, and when you stop it analyses what it heard at Ableton's tempo. Playing only part of the song again doesn't throw away your changes; new bars or a new tempo trigger a new analysis.
+   You can also drag an audio file onto the panel, or click **Load audio**.
 3. Pick a style and set Intensity, Complexity, Feel, Humanize and Accents. Click a section to toggle its fill and crash.
 4. Press play: the drums play in sync. To edit them, drag **Drag MIDI to Ableton** onto a track with a Drum Rack.
 
@@ -63,7 +64,7 @@ build-tools/GrooveBuilder_artefacts/Release/GrooveBuilder tools/data/gmd/groove 
 
 ## Roadmap
 - [ ] MCP server: control the drummer from Claude, a terminal or any MCP client
-- [ ] Listen to the song from Ableton through a sidechain, without exporting
+- [x] Listen to the song from Ableton through a sidechain, without exporting
 - [ ] Drummer personas ("play like…")
 - [ ] Windows (VST3)
 
