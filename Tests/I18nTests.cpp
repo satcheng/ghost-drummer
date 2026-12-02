@@ -13,7 +13,7 @@ public:
 
         beginTest ("En español se traduce, con tildes y signos");
         i18n::setLanguage ("es");
-        expectEquals (i18n::tr ("Style"), juce::String ("Estilo"));
+        expectEquals (i18n::tr ("Agent"), juce::String ("Agente"));
         expectEquals (i18n::tr ("Energy"), juce::String::fromUTF8 ("Energ\xc3\xad" "a"));
         expectEquals (i18n::tr ("Synced to Ableton \xc2\xb7 %1 BPM \xc2\xb7 %2/%3", "110.0", 4, 4),
                       juce::String::fromUTF8 ("Sincronizado con Ableton \xc2\xb7 110.0 BPM \xc2\xb7 4/4"));

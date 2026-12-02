@@ -11,11 +11,9 @@ The interface is in English, or in Spanish when the system language is Spanish.
 ## How to use it
 1. Put the plugin on a MIDI track in Ableton.
 2. In the plugin's **Sidechain** selector, pick the track with your take (or the master). Play the song from bar 1: the plugin listens, and when you stop it analyses what it heard at Ableton's tempo. Playing only part of the song again doesn't throw away your changes; new bars or a new tempo trigger a new analysis.
-   You can also drop an audio file onto the panel.
-3. Pick a style.
-4. Press play: the drums play in sync. To edit them, drag **Drag MIDI to Ableton** onto a track with a Drum Rack.
+3. Press play: the drums play in sync. To edit them, drag **Drag MIDI to Ableton** onto a track with a Drum Rack.
 
-The interface stays minimal on purpose. Intensity, Complexity, Feel, Humanize, Accents, Room and Volume are plugin parameters, so you can set and automate them from Ableton. Per-section changes (fill, crash, intensity) will come from an AI agent through MCP (see the roadmap).
+The panel only shows information: what the drummer is doing, the song it heard and the agent connection. Everything you change (style, intensity, feel, fills, crashes...) is asked for in a conversation with an AI agent through MCP (see the roadmap). The settings are also plugin parameters, so Ableton can automate them.
 
 ## How it works
 - **Analysis** (`Source/analysis/`): onsets per sixteenth note (spectral flux, full band and low end), plus energy and chroma per bar. Structure comes from a self-similarity matrix: Foote novelty, boundaries every 4 or 8 bars, A/B/C labels and a role for each part (intro, verse, chorus, bridge, outro).

@@ -5,11 +5,11 @@
 #include "ui/Theme.h"
 #include "i18n/Strings.h"
 
-// Interfaz mínima: qué está haciendo el batería, la canción que ha escuchado, el estilo y el MIDI
-// para arrastrar a Ableton. Lo demás (intensidad, fills por sección...) se cambia desde un agente
-// por MCP o con los parámetros del plugin en Ableton.
+// Interfaz solo informativa: qué está haciendo el batería, la canción que ha escuchado y la
+// conexión con el agente. Todo lo que se cambia (estilo, intensidad, fills...) se pide desde una
+// conversación con un agente por MCP. Lo único que se toca es el MIDI para arrastrar a Ableton,
+// porque eso no lo puede hacer el agente.
 class DrummerEditor : public juce::AudioProcessorEditor,
-                      public juce::FileDragAndDropTarget,
                       public juce::DragAndDropContainer,
                       private juce::ChangeListener,
                       private juce::Timer
@@ -20,10 +20,6 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
-
-    // Soltar un fichero de audio sigue funcionando, como alternativa al sidechain
-    bool isInterestedInFileDrag (const juce::StringArray& files) override;
-    void filesDropped (const juce::StringArray& files, int, int) override;
 
 private:
     // Botón que se arrastra a Ableton y suelta el .mid
@@ -51,13 +47,11 @@ private:
     DragMidiButton dragButton { *this };
     juce::Label fileLabel, infoLabel;
     SongView songView;
-    juce::OwnedArray<juce::TextButton> styleButtons;
-    std::unique_ptr<juce::ParameterAttachment> styleAttachment;
 
     juce::String transientMessage, lastHostStatus;
     int transientTicks = 0;
 
-    juce::Rectangle<int> songPanel, stylePanel, statusPill;
+    juce::Rectangle<int> songPanel, agentPanel, statusPill;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrummerEditor)
 };

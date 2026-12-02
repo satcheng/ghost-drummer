@@ -3,8 +3,6 @@
 
 namespace
 {
-const juce::StringArray audioExtensions { ".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg" };
-
 void styleLabel (juce::Label& l, juce::Font f, juce::Colour c)
 {
     l.setFont (f);
@@ -95,26 +93,6 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
     addAndMakeVisible (songView);
     songView.setTitle (i18n::tr ("Song"));
 
-    // Estilos: botones de radio conectados al parámetro
-    auto* styleParam = p.params.getParameter (paramid::style);
-    for (int i = 0; i < groove::NumStyles; ++i)
-    {
-        auto* b = styleButtons.add (new juce::TextButton (groove::styleNames[(size_t) i]));
-        b->setClickingTogglesState (true);
-        b->setRadioGroupId (1);
-        b->onClick = [this, i]
-        {
-            if (styleButtons[i]->getToggleState() && styleAttachment != nullptr)
-                styleAttachment->setValueAsCompleteGesture ((float) i);
-        };
-        addAndMakeVisible (b);
-    }
-    styleAttachment = std::make_unique<juce::ParameterAttachment> (*styleParam, [this] (float v)
-    {
-        if (auto* b = styleButtons[juce::roundToInt (v)])
-            b->setToggleState (true, juce::dontSendNotification);
-    });
-    styleAttachment->sendInitialUpdate();
     setFocusContainerType (FocusContainerType::keyboardFocusContainer);
 
     proc.addChangeListener (this);
@@ -180,7 +158,7 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.drawFittedText (text, pill, juce::Justification::centredLeft, 1, 1.0f);
 
     // Paneles
-    for (auto r : { songPanel, stylePanel })
+    for (auto r : { songPanel, agentPanel })
     {
         g.setColour (theme::panel);
         g.fillRoundedRectangle (r.toFloat(), 12.0f);
@@ -203,9 +181,18 @@ void DrummerEditor::paint (juce::Graphics& g)
         g.drawText (i18n::tr ("Energy"), legend.getX() + 156, legend.getY(), 84, legend.getHeight(), juce::Justification::centredLeft);
     }
 
+    // Agente: la conversación que maneja al batería, por MCP
+    auto agent = agentPanel.reduced (20, 0);
     g.setColour (theme::text);
     g.setFont (theme::title (15.0f));
-    g.drawText (i18n::tr ("Style"), stylePanel.getX() + 20, stylePanel.getY(), 100, stylePanel.getHeight(), juce::Justification::centredLeft);
+    g.drawText (i18n::tr ("Agent"), agent.removeFromLeft (90), juce::Justification::centredLeft);
+    g.setColour (theme::muted);
+    g.fillEllipse (agent.removeFromLeft (8).withSizeKeepingCentre (8, 8).toFloat());
+    agent.removeFromLeft (10);
+    g.setFont (theme::body (13.0f));
+    g.drawText (i18n::tr ("No agent connected"), agent.removeFromLeft (220), juce::Justification::centredLeft);
+    g.drawText (i18n::tr ("Style, intensity, fills and everything else are changed from the conversation."),
+                agent, juce::Justification::centredRight, true);
 }
 
 void DrummerEditor::resized()
@@ -220,16 +207,9 @@ void DrummerEditor::resized()
     statusPill = header.withSizeKeepingCentre (header.getWidth(), 40);
     r.removeFromTop (16);
 
-    // Estilo, abajo
-    stylePanel = r.removeFromBottom (68);
+    // Agente, abajo
+    agentPanel = r.removeFromBottom (56);
     r.removeFromBottom (16);
-    auto styles = stylePanel.reduced (20, 12).withTrimmedLeft (90);
-    const int w = juce::jmin (120, (styles.getWidth() - 8 * (styleButtons.size() - 1)) / styleButtons.size());
-    for (auto* b : styleButtons)
-    {
-        b->setBounds (styles.removeFromLeft (w));
-        styles.removeFromLeft (8);
-    }
 
     // Canción
     songPanel = r;
@@ -262,15 +242,18 @@ void DrummerEditor::refreshSong()
     songView.setEmptyMessage (st == DrummerProcessor::Status::Analysing
                                   ? i18n::tr ("Analysing the take...")
                                   : i18n::tr ("In this plugin's Sidechain, pick the track with your take and play the song from bar 1.") + "\n"
-                                        + i18n::tr ("When you stop, the drummer plays along. You can also drop an audio file here."));
+                                        + i18n::tr ("When you stop, the drummer plays along."));
     songView.setSong (a.isValid() ? &a : nullptr, proc.getPerformance(), -1);
 
     if (a.isValid())
     {
         fileLabel.setText (a.fileName, juce::dontSendNotification);
         const int secs = juce::roundToInt (a.durationSeconds);
+        // El estilo se cambia desde la conversación: aquí solo se ve cuál suena
+        const auto* style = proc.params.getParameter (paramid::style);
         infoLabel.setText (i18n::tr ("%1 \xc2\xb7 %2 bars \xc2\xb7 %3 BPM", juce::String (secs / 60) + ":" + juce::String (secs % 60).paddedLeft ('0', 2),
-                                     a.numBars, juce::String (a.bpm, 1)),
+                                     a.numBars, juce::String (a.bpm, 1))
+                               + juce::String::fromUTF8 (" \xc2\xb7 ") + style->getCurrentValueAsText(),
                            juce::dontSendNotification);
     }
     else
@@ -321,21 +304,9 @@ juce::String DrummerEditor::hostStatus() const
     }
     const auto& a = proc.getAnalysis();
     if (a.isValid() && std::abs (a.bpm - h.bpm.load()) > 0.05)
-        return proc.getAudioFile().existsAsFile()
-                   ? i18n::tr ("Tempo changed (%1 \xe2\x86\x92 %2 BPM): drop the file again", juce::String (a.bpm, 1), juce::String (h.bpm.load(), 1))
-                   : i18n::tr ("Tempo changed (%1 \xe2\x86\x92 %2 BPM): play the song again", juce::String (a.bpm, 1), juce::String (h.bpm.load(), 1));
+        return i18n::tr ("Tempo changed (%1 \xe2\x86\x92 %2 BPM): play the song again", juce::String (a.bpm, 1), juce::String (h.bpm.load(), 1));
     if (! a.isValid())
         return i18n::tr ("Waiting for the song \xc2\xb7 %1 BPM \xc2\xb7 %2/%3", juce::String (h.bpm.load(), 1), h.numerator.load(), h.denominator.load());
     return i18n::tr ("Synced to Ableton \xc2\xb7 %1 BPM \xc2\xb7 %2/%3", juce::String (h.bpm.load(), 1), h.numerator.load(), h.denominator.load());
 }
 
-bool DrummerEditor::isInterestedInFileDrag (const juce::StringArray& files)
-{
-    return files.size() == 1 && audioExtensions.contains (juce::File (files[0]).getFileExtension().toLowerCase());
-}
-
-void DrummerEditor::filesDropped (const juce::StringArray& files, int, int)
-{
-    if (isInterestedInFileDrag (files))
-        proc.analyseFile (juce::File (files[0]));
-}
