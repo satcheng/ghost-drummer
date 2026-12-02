@@ -13,7 +13,20 @@ The interface is in English, or in Spanish when the system language is Spanish.
 2. In the plugin's **Sidechain** selector, pick the track with your take (or the master). Play the song from bar 1: the plugin listens, and when you stop it analyses what it heard at Ableton's tempo. Playing only part of the song again doesn't throw away your changes; new bars or a new tempo trigger a new analysis.
 3. Press play: the drums play in sync. To edit them, drag **Drag MIDI to Ableton** onto a track with a Drum Rack.
 
-The panel only shows information: what the drummer is doing, the song it heard and the agent connection. Everything you change (style, intensity, feel, fills, crashes...) is asked for in a conversation with an AI agent through MCP (see the roadmap). The settings are also plugin parameters, so Ableton can automate them.
+The panel only shows information: what the drummer is doing, the song it heard and the agent connection. Everything you change (style, intensity, feel, fills, crashes...) is asked for in a conversation with an AI agent through MCP (see below). The settings are also plugin parameters, so Ableton can automate them.
+
+## Talk to it from an agent (MCP)
+The panel only shows information; you change the drums in a conversation. Building the project also builds **`deguevara-mcp`**, a small MCP server, and copies it to `~/Library/Application Support/deGuevara/bin/`. Register it in your agent, for example in Claude Code:
+
+```sh
+claude mcp add deguevara -- "$HOME/Library/Application Support/deGuevara/bin/deguevara-mcp"
+```
+
+or in any MCP client's config as a stdio server with that command. Then ask things like *"calmer in the bridge"*, *"no fill before the last chorus"* or *"try it funkier"*.
+
+Tools: `get_song`, `set_style`, `set_setting` (intensity, complexity, feel, humanize, follow, room, volume), `set_section` (fill, crash and intensity per section) and `new_variation`. The plugin's **Agent** panel shows when an agent is connected.
+
+How it connects: each plugin instance listens on a Unix socket in `~/Library/Application Support/deGuevara/mcp/` (folder `0700`, socket `0600`, and only processes of the same user are served). `deguevara-mcp` talks to the most recently opened instance; if none is open, its tools say so. Everything coming from the agent is validated before it touches the plugin, and lines over 1 MB close the connection.
 
 ## How it works
 - **Analysis** (`Source/analysis/`): onsets per sixteenth note (spectral flux, full band and low end), plus energy and chroma per bar. Structure comes from a self-similarity matrix: Foote novelty, boundaries every 4 or 8 bars, A/B/C labels and a role for each part (intro, verse, chorus, bridge, outro).
@@ -21,7 +34,8 @@ The panel only shows information: what the drummer is doing, the song it heard a
 - **Sampler** (`Source/sampler/`): a 12-piece kit (Big Rusty Drums) with velocity layers, round robins and hi-hat choke, embedded in the plugin. It runs on the audio thread, so it never allocates or blocks.
 - **Mix** (`Source/mix/`): EQ, parallel compression and a convolution room.
 - **Listening** (`Source/listen/`): what comes in through the sidechain is written at its place in the song, in mono at 22–24 kHz, without allocating on the audio thread. When the transport stops, new bars are analysed.
-- **Control API** (`Source/control/`): the operations the upcoming MCP server will call: describe the song, set the style, a global setting or a section. A bridge runs each call on the message thread and disconnects when the plugin closes.
+- **Control API** (`Source/control/`): what an agent can read and change: the song, the style, global settings, each section and a new variation. A bridge runs each call on the message thread and disconnects when the plugin closes.
+- **MCP** (`Source/mcp/`): the MCP protocol on top of the control API, the plugin's local socket server and `deguevara-mcp`.
 
 ## Build
 
@@ -58,7 +72,7 @@ build-tools/GrooveBuilder_artefacts/Release/GrooveBuilder tools/data/gmd/groove 
 `scripts/package.sh` builds `dist/deGuevara-Drummer-<version>.pkg` (universal, VST3 + AU). For macOS to open it on other machines it has to be signed and notarized with an Apple Developer account (see the variables at the top of the script).
 
 ## Roadmap
-- [ ] MCP server: control the drummer from Claude, a terminal or any MCP client
+- [x] MCP server: control the drummer from Claude, a terminal or any MCP client
 - [x] Listen to the song from Ableton through a sidechain, without exporting
 - [ ] Drummer personas ("play like…")
 - [ ] Windows (VST3)

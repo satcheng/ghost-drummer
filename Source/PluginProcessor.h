@@ -10,6 +10,7 @@
 #include "mix/DrumBus.h"
 #include "control/Controls.h"
 #include "listen/TakeRecorder.h"
+#include "mcp/LocalSocket.h"
 
 // Identificadores de los parámetros del plugin (se guardan en el proyecto: no cambiarlos)
 namespace paramid
@@ -69,6 +70,10 @@ public:
 
     // Lo que entra por el sidechain mientras suena Ableton. Al parar se analiza solo.
     const TakeRecorder& getRecorder() const { return recorder; }
+
+    // Conexión con el agente por MCP
+    bool isMcpListening() const { return mcpServer != nullptr && mcpServer->isListening(); }
+    bool isAgentConnected() const { return mcpServer != nullptr && mcpServer->isConnected(); }
     bool isListening() const;   // sonando y con algo nuevo sin analizar
     void analyseListened();     // analiza ya lo escuchado (sin esperar a que pare)
     Status getStatus() const { return status; }
@@ -111,6 +116,7 @@ public:
     juce::String setStyle (const juce::String& style) override;
     juce::String setGlobal (const juce::String& name, double value) override;
     juce::String setSection (int section, const juce::String& setting, double value) override;
+    juce::String newVariation() override;
 
 
 private:
@@ -146,8 +152,10 @@ private:
     // Bus de batería: compresión suave y sala corta, como en una mezcla real
     DrumBus bus;
 
-    // Para llamar a los controles desde otro hilo (el MCP), por un puente que se corta al cerrar el plugin
+    // El agente llega por MCP (Source/mcp/): su hilo llama a los controles por un puente que se corta
+    // al cerrar el plugin
     std::shared_ptr<control::Bridge> bridge;
+    std::unique_ptr<mcp::Server> mcpServer;
     double currentSampleRate = 44100.0;
 
     TakeRecorder recorder;

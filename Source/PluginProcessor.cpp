@@ -6,6 +6,7 @@
 #include "export/MidiExport.h"
 #include <BinaryData.h>
 #include "i18n/Strings.h"
+#include <unistd.h>
 
 namespace
 {
@@ -152,6 +153,12 @@ DrummerProcessor::DrummerProcessor()
     room = params.getRawParameterValue (id::room);
 
     bridge = std::make_shared<control::Bridge> (*this);
+    {
+        // Un socket por instancia del plugin; deguevara-mcp habla con la más reciente
+        static std::atomic<int> instances { 0 };
+        const auto name = juce::String ((int) ::getpid()) + "-" + juce::String (++instances) + ".sock";
+        mcpServer = std::make_unique<mcp::Server> (*bridge, mcp::socketDirectory().getChildFile (name));
+    }
 
     recorder.prepare (44100.0);
     startTimerHz (10);
@@ -165,8 +172,10 @@ DrummerProcessor::DrummerProcessor()
 
 DrummerProcessor::~DrummerProcessor()
 {
-    // Las llamadas de fuera que lleguen después reciben «The plugin has been closed.»
+    // Las llamadas del agente que lleguen después reciben «The plugin has been closed.»; luego se
+    // cierra el socket
     bridge->disconnect();
+    mcpServer.reset();
     *alive = false;
     alive.reset();
     job.reset();

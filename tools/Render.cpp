@@ -7,6 +7,7 @@
 //
 // Uso: Render <audio> <bpm> <carpeta salida> [estilo 0-5] [compás en la captura]
 // Con DG_LISTEN=1 la toma entra por el sidechain, como en Ableton, en vez de cargarse como fichero.
+// Con DG_MCP_WAIT=<s> se queda abierto esos segundos tras analizar, para probar deguevara-mcp.
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "export/MidiExport.h"
@@ -177,6 +178,11 @@ int main (int argc, char* argv[])
     if (proc->getStatus() != DrummerProcessor::Status::Ready)
         return 1;
     pump (100); // regenerar tras cambiar parámetros
+    if (const char* wait = std::getenv ("DG_MCP_WAIT")) // se queda abierto para probar deguevara-mcp contra él
+    {
+        std::cout << "MCP en " << juce::String (wait).getIntValue() << " s" << std::endl;
+        pump (juce::String (wait).getIntValue() * 1000);
+    }
 
     const auto& a = proc->getAnalysis();
     if (std::getenv ("DG_DEBUG") != nullptr) // curva de novedad y energía por compás

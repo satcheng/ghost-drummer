@@ -186,12 +186,18 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.setColour (theme::text);
     g.setFont (theme::title (15.0f));
     g.drawText (i18n::tr ("Agent"), agent.removeFromLeft (90), juce::Justification::centredLeft);
-    g.setColour (theme::muted);
+    const bool connected = proc.isAgentConnected();
+    const bool ready = proc.isMcpListening();
+    g.setColour (connected ? theme::teal : ready ? theme::muted : theme::danger);
     g.fillEllipse (agent.removeFromLeft (8).withSizeKeepingCentre (8, 8).toFloat());
     agent.removeFromLeft (10);
     g.setFont (theme::body (13.0f));
-    g.drawText (i18n::tr ("No agent connected"), agent.removeFromLeft (220), juce::Justification::centredLeft);
-    g.drawText (i18n::tr ("Style, intensity, fills and everything else are changed from the conversation."),
+    g.setColour (connected ? theme::text : theme::muted);
+    g.drawText (connected ? i18n::tr ("Agent connected") : ready ? i18n::tr ("No agent connected") : i18n::tr ("MCP unavailable"),
+                agent.removeFromLeft (200), juce::Justification::centredLeft);
+    g.setColour (theme::muted);
+    g.drawText (connected ? i18n::tr ("Style, intensity, fills and everything else are changed from the conversation.")
+                          : i18n::tr ("Connect it with the MCP server: deguevara-mcp"),
                 agent, juce::Justification::centredRight, true);
 }
 
@@ -274,6 +280,12 @@ void DrummerEditor::timerCallback()
     if (proc.host.playing.load())
         beat = proc.host.ppq.load();
     songView.setPlayheadBeat (beat);
+
+    if (const bool connected = proc.isAgentConnected(); connected != agentWasConnected)
+    {
+        agentWasConnected = connected;
+        repaint (agentPanel);
+    }
 
     const auto s = hostStatus();
     if (s != lastHostStatus)
