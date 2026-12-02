@@ -64,12 +64,12 @@ build-tools/GrooveBuilder_artefacts/Release/GrooveBuilder tools/data/gmd/groove 
 ## Roadmap
 - [ ] MCP server: control the drummer from Claude, a terminal or any MCP client
 - [ ] Listen to the song from Ableton through a sidechain, without exporting
-- [ ] Drummer personas («play like…»)
+- [ ] Drummer personas ("play like…")
 - [ ] Windows (VST3)
 
 ## How it compares
 - **EZdrummer 3, Bandmate** (Toontrack): analyses audio or MIDI, suggests grooves from its library and aligns the kick to transients. It works on fragments: sections are cut by hand.
-- **Logic Pro Drummer / Session Players**: «Follow» aligns kick and snare to another track. Logic only, set up region by region.
+- **Logic Pro Drummer / Session Players**: "Follow" aligns kick and snare to another track. Logic only, set up region by region.
 - **deGuevara Drummer**: understands the whole song (structure and arrangement are automatic), runs natively in Ableton and can be directed in plain language.
 
 ## License
