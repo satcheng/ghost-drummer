@@ -1,27 +1,20 @@
 #pragma once
 #include <juce_core/juce_core.h>
+#include "control/Controls.h"
 #include <functional>
 
 // El batería con el que se habla: Claude (API de Anthropic) con herramientas que tocan lo mismo
 // que la interfaz (estilo, intensidad, complejidad... y fill, crash e intensidad por sección).
 //
-// - La conversación solo crece: cada respuesta se guarda entera (con su razonamiento) y nunca se
-//   edita lo ya enviado.
-// - send() bloquea mientras dura la llamada: se usa desde un hilo propio, nunca el de audio ni el
-//   de mensajes.
-// - La URL base es configurable: hoy la API de Anthropic con la clave del usuario; mañana un
-//   servidor propio que mida el consumo y cobre por gasto.
+// - Cada respuesta se guarda entera (con su razonamiento) y no se edita lo ya enviado. Solo se
+//   recuerdan los últimos maxExchanges mensajes del músico, para que el coste no crezca sin fin.
+// - send() bloquea mientras dura la llamada: se usa desde un hilo propio (Worker), nunca el de
+//   audio ni el de mensajes.
+// - La URL base se fija al compilar (DG_AGENT_URL); por defecto, la API de Anthropic con la clave
+//   del usuario.
 namespace agent
 {
-// Lo que el batería puede consultar y cambiar del plugin. Devuelven "" si fue bien o el error.
-struct Controls
-{
-    virtual ~Controls() = default;
-    virtual juce::var describeSong() = 0;
-    virtual juce::String setStyle (const juce::String& style) = 0;
-    virtual juce::String setParameter (const juce::String& name, double value) = 0;
-    virtual juce::String setSection (int section, const juce::String& setting, double value) = 0;
-};
+using Controls = control::Controls;
 
 struct Config
 {
@@ -55,6 +48,8 @@ public:
     Usage usage() const { return total; }
     void clear() { messages.clear(); }
 
+    static constexpr int maxExchanges = 12;
+
     // Piezas expuestas para los tests
     juce::var buildRequest (const Config& config) const;
     static juce::StringPairArray headers (const Config& config);
@@ -63,6 +58,7 @@ public:
 
 private:
     juce::var runTool (const juce::var& toolUse);
+    void forgetOldExchanges();
 
     Controls& controls;
     Transport transport;

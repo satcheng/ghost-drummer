@@ -24,7 +24,8 @@ If the take doesn't start at bar 1, set «Empieza en el compás».
 - **Generator** (`Source/generator/`, `Source/groove/`): real bars from the Groove MIDI Dataset, chosen by style, energy and complexity. Repeated sections play the same groove, the kick follows the take's low-end accents, and each section gets a crash on entry and a fill at the end. Humanize reuses the original drummer's microtiming.
 - **Sampler** (`Source/sampler/`): a 12-piece kit (Big Rusty Drums) with velocity layers, round robins and hi-hat choke, embedded in the plugin. It runs on the audio thread, so it never allocates or blocks.
 - **Mix** (`Source/mix/`): EQ, parallel compression and a convolution room.
-- **Drummer agent** (`Source/agent/`): Claude API client with strict tools that call into the plugin on the message thread.
+- **Control API** (`Source/control/`): the operations the chat (and the upcoming MCP server) can call: describe the song, set the style, a global setting or a section. A bridge runs each call on the message thread and disconnects when the plugin closes.
+- **Drummer agent** (`Source/agent/`): Claude API client with strict tools on top of the control API. Tool inputs are validated as untrusted, and only the last 12 messages are kept so the cost stays flat.
 
 ## Build
 

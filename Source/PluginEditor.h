@@ -77,7 +77,7 @@ private:
     Switch fillSwitch, crashSwitch;
     float sectionEnergy = 0.0f;
 
-    AgentPanel agentPanel { proc };
+    AgentPanel agentPanel { proc.getDrummer() };
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String transientMessage, lastHostStatus;
     int transientTicks = 0;

@@ -8,7 +8,8 @@ Módulos (todos los lleva Darío):
 - `Source/analysis/`: análisis de audio y estructura. Sin interfaz, con tests.
 - `Source/generator/` y `Source/groove/`: generación de la batería. Sin interfaz, con tests.
 - `Source/sampler/`: kit y voces. Se ejecuta en el hilo de audio: nada de memoria nueva ni locks bloqueantes.
-- `Source/agent/` y `Source/ui/AgentPanel.*`: el batería con el que se habla (API de Anthropic con la clave del usuario).
+- `Source/control/`: lo que el chat (y el futuro MCP) pueden consultar y cambiar del batería, y el puente para llamarlo desde otro hilo. El procesador lo implementa en `PluginControls.cpp`.
+- `Source/agent/` y `Source/ui/AgentPanel.*`: el batería con el que se habla (API de Anthropic con la clave del usuario). La sesión (`agent/Session`) guarda el chat, la clave y el gasto; el procesador no sabe nada del chat.
 - `Source/ui/` y `Source/PluginEditor.*`: interfaz.
 
 Comandos:

@@ -157,7 +157,7 @@ juce::var Conversation::runTool (const juce::var& toolUse)
     else if (name == "set_parameter")
     {
         double value = 0.0;
-        error = finiteNumber (in["value"], value) ? controls.setParameter (in["name"].toString(), value)
+        error = finiteNumber (in["value"], value) ? controls.setGlobal (in["name"].toString(), value)
                                                   : juce::String::fromUTF8 ("value tiene que ser un número");
     }
     else if (name == "set_section")
@@ -179,8 +179,23 @@ juce::var Conversation::runTool (const juce::var& toolUse)
     return block;
 }
 
+// Un intercambio empieza en cada mensaje de texto del músico (los resultados de herramientas
+// también van como «user», pero con una lista). Se quitan los más antiguos enteros, así cada
+// tool_use sigue teniendo su resultado al lado.
+void Conversation::forgetOldExchanges()
+{
+    juce::Array<int> starts;
+    for (int i = 0; i < messages.size(); ++i)
+        if (messages[i]["role"].toString() == "user" && messages[i]["content"].isString())
+            starts.add (i);
+    const int keep = maxExchanges - 1; // deja sitio para el que llega
+    if (starts.size() > keep)
+        messages.removeRange (0, starts[starts.size() - keep]);
+}
+
 juce::String Conversation::send (const juce::String& text, const Config& config, juce::String& error)
 {
+    forgetOldExchanges();
     const int start = messages.size();
     messages.add (object ({ { "role", "user" }, { "content", text } }));
     auto rollback = [&] (const juce::String& why)
@@ -263,7 +278,7 @@ Transport httpTransport()
         const auto text = stream->readEntireStreamAsString();
         auto parsed = juce::JSON::parse (text);
         if (parsed.isVoid())
-            error = "Respuesta no válida del servicio (" + juce::String (status) + ")";
+            error = juce::String::fromUTF8 ("Respuesta no válida del servicio (") + juce::String (status) + ")";
         return parsed;
     };
 }
