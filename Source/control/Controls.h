@@ -3,8 +3,8 @@
 #include <memory>
 #include <mutex>
 
-// Lo que se puede consultar y cambiar del batería desde fuera del panel: el chat con Claude y, más
-// adelante, el servidor MCP. Son los mismos ajustes que los controles de la interfaz.
+// Lo que un agente puede consultar y cambiar del batería, por MCP (ver Source/mcp/). Son los mismos
+// ajustes que los parámetros del plugin, más los de cada sección.
 namespace control
 {
 struct Controls
@@ -18,6 +18,7 @@ struct Controls
     virtual juce::String setStyle (const juce::String& style) = 0;
     virtual juce::String setGlobal (const juce::String& name, double value) = 0;
     virtual juce::String setSection (int section, const juce::String& setting, double value) = 0;
+    virtual juce::String newVariation() = 0; // mismos ajustes, otros grooves y fills
 };
 
 // Para usar Controls desde otro hilo: cada llamada se ejecuta en el hilo de mensajes, como si el
@@ -36,6 +37,7 @@ public:
     juce::String setStyle (const juce::String& style) override;
     juce::String setGlobal (const juce::String& name, double value) override;
     juce::String setSection (int section, const juce::String& setting, double value) override;
+    juce::String newVariation() override;
 
     static constexpr int timeoutMs = 5000;
 

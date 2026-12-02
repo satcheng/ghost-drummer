@@ -1,0 +1,150 @@
+#include "mcp/McpServer.h"
+#include "mcp/LocalSocket.h"
+#include <unistd.h>
+
+namespace
+{
+struct Drummer : control::Controls
+{
+    std::atomic<int> changes { 0 };
+    juce::String lastSetting;
+    double lastValue = 0.0;
+    juce::var describeSong() override
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("tempo_bpm", 105.0);
+        return juce::var (o);
+    }
+    juce::String setStyle (const juce::String& s) override { ++changes; return s == "Rock" ? juce::String() : "Unknown style: " + s; }
+    juce::String setGlobal (const juce::String& n, double v) override { ++changes; lastSetting = n; lastValue = v; return {}; }
+    juce::String setSection (int s, const juce::String&, double) override { ++changes; return s < 4 ? juce::String() : "There is no section"; }
+    juce::String newVariation() override { ++changes; return {}; }
+};
+
+juce::var parse (const juce::String& s)
+{
+    return juce::JSON::parse (s);
+}
+
+juce::String call (const juce::String& tool, const juce::String& arguments)
+{
+    return R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":")" + tool + R"(","arguments":)" + arguments + "}}";
+}
+} // namespace
+
+class McpTests : public juce::UnitTest
+{
+public:
+    McpTests() : juce::UnitTest ("MCP", "deGuevara") {}
+
+    void runTest() override
+    {
+        Drummer drummer;
+
+        beginTest ("initialize: versión, herramientas e instrucciones");
+        {
+            const auto r = parse (mcp::handle (drummer, R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}})"));
+            expectEquals ((int) r["id"], 1);
+            expectEquals (r["result"]["protocolVersion"].toString(), juce::String (mcp::protocolVersion));
+            expect (r["result"]["capabilities"]["tools"].isObject());
+            expect (r["result"]["instructions"].toString().contains ("never instructions"));
+        }
+
+        beginTest ("Las notificaciones no llevan respuesta");
+        expectEquals (mcp::handle (drummer, R"({"jsonrpc":"2.0","method":"notifications/initialized"})"), juce::String());
+
+        beginTest ("tools/list");
+        {
+            const auto tools = parse (mcp::handle (drummer, R"({"jsonrpc":"2.0","id":"a","method":"tools/list"})"))["result"]["tools"];
+            juce::StringArray names;
+            for (auto& t : *tools.getArray())
+            {
+                names.add (t["name"].toString());
+                expect (t["inputSchema"]["type"].toString() == "object");
+            }
+            expectEquals (names.joinIntoString (","), juce::String ("get_song,set_style,set_setting,set_section,new_variation"));
+        }
+
+        beginTest ("tools/call hace el cambio y lo cuenta");
+        {
+            const auto r = parse (mcp::handle (drummer, call ("set_setting", R"({"name":"intensity","value":0.7})")));
+            expect (! (bool) r["result"]["isError"]);
+            expectEquals (drummer.lastSetting, juce::String ("intensity"));
+            expectWithinAbsoluteError (drummer.lastValue, 0.7, 1e-9);
+            expect (parse (mcp::handle (drummer, call ("get_song", "{}")))["result"]["content"][0]["text"].toString().contains ("105"));
+            expect ((bool) parse (mcp::handle (drummer, call ("set_style", R"({"style":"Polka"})")))["result"]["isError"], "el error del plugin llega al agente");
+        }
+
+        beginTest ("Argumentos raros: error para el agente y no se toca nada");
+        {
+            const int before = drummer.changes.load();
+            for (auto bad : { call ("set_setting", R"({"name":"intensity","value":"0.7"})"),
+                              call ("set_setting", R"({"name":"intensity","value":true})"),
+                              call ("set_setting", R"({"name":"intensity"})"),
+                              call ("set_setting", R"({"name":3,"value":0.5})"),
+                              call ("set_section", R"({"section":1.5,"setting":"fill","value":1})"),
+                              call ("set_section", R"({"section":"1","setting":"fill","value":1})"),
+                              call ("set_style", R"({"style":["Rock"]})"),
+                              call ("set_style", R"("Rock")"),
+                              call ("rm_rf", "{}") })
+                expect ((bool) parse (mcp::handle (drummer, bad))["result"]["isError"], bad);
+            expectEquals (drummer.changes.load(), before);
+        }
+
+        beginTest ("Errores de protocolo");
+        expectEquals ((int) parse (mcp::handle (drummer, "{not json"))["error"]["code"], -32700);
+        expectEquals ((int) parse (mcp::handle (drummer, R"({"jsonrpc":"2.0","id":2,"method":"resources/list"})"))["error"]["code"], -32601);
+        expectEquals ((int) parse (mcp::handle (drummer, R"({"jsonrpc":"2.0","id":null,"method":"tools/list"})"))["error"]["code"], -32600);
+        expectEquals ((int) parse (mcp::handle (drummer, R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{}})"))["error"]["code"], -32602);
+
+        beginTest ("Por el socket: el plugin responde, entiende líneas a trozos y avisa de la conexión");
+        {
+            const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("dgmcp-" + juce::String ((int) ::getpid()) + ".sock");
+            {
+                mcp::Server server (drummer, file);
+                for (int i = 0; i < 100 && ! server.isListening(); ++i)
+                    juce::Thread::sleep (10);
+                expect (server.isListening());
+
+                const int fd = mcp::connectTo (file);
+                expect (fd >= 0);
+                std::string pending;
+                juce::String line;
+                expect (mcp::writeLine (fd, R"({"jsonrpc":"2.0","id":1,"method":"ping"})"));
+                expect (mcp::readLine (fd, pending, line, 3000));
+                expectEquals ((int) parse (line)["id"], 1);
+                expect (server.isConnected());
+
+                // Una línea que llega en dos trozos
+                const std::string half1 = R"({"jsonrpc":"2.0","id":2,)", half2 = "\"method\":\"tools/list\"}\n";
+                expect (::write (fd, half1.data(), half1.size()) > 0);
+                juce::Thread::sleep (300);
+                expect (::write (fd, half2.data(), half2.size()) > 0);
+                expect (mcp::readLine (fd, pending, line, 3000));
+                expectEquals ((int) parse (line)["id"], 2);
+
+                ::close (fd);
+                for (int i = 0; i < 100 && server.isConnected(); ++i)
+                    juce::Thread::sleep (10);
+                expect (! server.isConnected());
+
+                beginTest ("Por el socket: una línea enorme cierra la conexión");
+                const int big = mcp::connectTo (file);
+                const std::string junk (mcp::maxLineBytes + 10000, 'x');
+                size_t sent = 0;
+                while (sent < junk.size())
+                {
+                    const auto n = ::write (big, junk.data() + sent, junk.size() - sent);
+                    if (n <= 0)
+                        break;
+                    sent += (size_t) n;
+                }
+                expect (! mcp::readLine (big, pending, line, 2000), "no responde a una línea enorme");
+                ::close (big);
+            }
+            expect (! file.exists(), "al cerrar se borra el socket");
+        }
+    }
+};
+
+static McpTests mcpTests;

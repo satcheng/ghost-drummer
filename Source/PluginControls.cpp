@@ -2,9 +2,8 @@
 #include <cmath>
 #include <map>
 
-// control::Controls: lo que el chat (y el MCP) pueden consultar y cambiar. Mismos ajustes que el
-// panel; los valores se acotan a su rango. Hilo de mensajes. Lo lee un modelo, no el músico: va en
-// inglés, sin traducir.
+// control::Controls: lo que un agente puede consultar y cambiar por MCP. Los valores se acotan a su
+// rango. Hilo de mensajes. Lo lee un modelo, no el músico: va en inglés, sin traducir.
 
 juce::var DrummerProcessor::describeSong()
 {
@@ -43,7 +42,7 @@ juce::var DrummerProcessor::describeSong()
     }
     song->setProperty ("sections", sections);
     if (analysis.sections.empty())
-        song->setProperty ("notice", "No take analysed yet: the musician has to load audio and press Analyse.");
+        song->setProperty ("notice", "No song yet: the musician has to pick the take's track in the plugin's Sidechain and play the song in Ableton from bar 1. It is analysed when playback stops.");
     return juce::var (song);
 }
 
@@ -89,5 +88,13 @@ juce::String DrummerProcessor::setSection (int section, const juce::String& sett
         setSectionIntensity (section, (float) value);
     else
         return "Unknown section setting: " + setting;
+    return {};
+}
+
+juce::String DrummerProcessor::newVariation()
+{
+    if (! analysis.isValid())
+        return "There is no song yet";
+    regenerate (true);
     return {};
 }

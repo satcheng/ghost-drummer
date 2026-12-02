@@ -60,4 +60,8 @@ juce::String Bridge::setSection (int section, const juce::String& setting, doubl
 {
     return call ([section, setting, value] (Controls& c) { return c.setSection (section, setting, value); });
 }
+juce::String Bridge::newVariation()
+{
+    return call ([] (Controls& c) { return c.newVariation(); });
+}
 } // namespace control
