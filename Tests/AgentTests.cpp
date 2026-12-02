@@ -188,7 +188,7 @@ public:
             api.replies = { R"({"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}})" };
             error = {};
             chat.send ("Hola", config, error);
-            expect (error.contains (juce::String::fromUTF8 ("clave")));
+            expect (error.contains ("key"));
             expectEquals (chat.history().size(), 0);
         }
 

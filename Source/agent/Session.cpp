@@ -1,5 +1,6 @@
 #include "Session.h"
 #include <juce_events/juce_events.h>
+#include "i18n/Strings.h"
 #if JUCE_MAC || JUCE_LINUX
  #include <sys/stat.h>
 #endif
@@ -66,7 +67,7 @@ void Session::ask (const juce::String& message)
     chat.push_back ({ false, text });
     if (key.isEmpty())
     {
-        chat.push_back ({ true, juce::String::fromUTF8 ("Para hablar conmigo hace falta una clave de la API de Anthropic.") });
+        chat.push_back ({ true, i18n::tr ("To talk to me you need an Anthropic API key.") });
         changed();
         return;
     }
@@ -89,7 +90,7 @@ void Session::ask (const juce::String& message)
         });
     });
     if (! thinking)
-        chat.push_back ({ true, juce::String::fromUTF8 ("Sigo con lo anterior: prueba en un momento.") });
+        chat.push_back ({ true, i18n::tr ("Still on the previous one: try again in a moment.") });
     changed();
 }
 } // namespace agent

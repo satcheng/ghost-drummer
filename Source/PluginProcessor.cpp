@@ -5,6 +5,7 @@
 #include "analysis/Structure.h"
 #include "export/MidiExport.h"
 #include <BinaryData.h>
+#include "i18n/Strings.h"
 
 namespace
 {
@@ -20,22 +21,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         styles.add (s);
 
     auto pct = AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (juce::roundToInt (v * 100)) + " %"; });
-    l.add (std::make_unique<AudioParameterChoice> (ParameterID { id::style, 1 }, "Estilo", styles, 0));
-    l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::intensity, 1 }, "Intensidad", NormalisableRange<float> (0.0f, 1.0f), 0.5f, pct));
-    l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::complexity, 1 }, "Complejidad", NormalisableRange<float> (0.0f, 1.0f), 0.5f, pct));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { id::style, 1 }, "Style", styles, 0));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::intensity, 1 }, "Intensity", NormalisableRange<float> (0.0f, 1.0f), 0.5f, pct));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::complexity, 1 }, "Complexity", NormalisableRange<float> (0.0f, 1.0f), 0.5f, pct));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::feel, 1 }, "Feel", NormalisableRange<float> (-30.0f, 30.0f), 0.0f,
                                                   AudioParameterFloatAttributes().withLabel ("ms").withStringFromValueFunction ([] (float v, int)
                                                   {
                                                       const int ms = juce::roundToInt (v);
-                                                      return ms == 0 ? String ("En el tiempo") : ms > 0 ? juce::String::fromUTF8 ("Detrás +") + String (ms) + " ms" : "Delante " + String (ms) + " ms";
+                                                      return ms == 0 ? String ("On the beat") : ms > 0 ? "Behind +" + String (ms) + " ms" : "Ahead " + String (ms) + " ms";
                                                   })));
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::humanize, 1 }, "Humanize", NormalisableRange<float> (0.0f, 1.0f), 0.5f, pct));
-    l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::follow, 1 }, "Seguir acentos", NormalisableRange<float> (0.0f, 1.0f), 0.6f, pct));
-    l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::room, 1 }, "Sala", NormalisableRange<float> (0.0f, 1.0f), 0.35f, pct));
-    l.add (std::make_unique<AudioParameterInt> (ParameterID { id::startBar, 1 }, juce::String::fromUTF8 ("Compás inicial"), 1, 512, 1));
-    l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::volume, 1 }, "Volumen", NormalisableRange<float> (-36.0f, 6.0f), 0.0f,
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::follow, 1 }, "Follow accents", NormalisableRange<float> (0.0f, 1.0f), 0.6f, pct));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::room, 1 }, "Room", NormalisableRange<float> (0.0f, 1.0f), 0.35f, pct));
+    l.add (std::make_unique<AudioParameterInt> (ParameterID { id::startBar, 1 }, "Start bar", 1, 512, 1));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::volume, 1 }, "Volume", NormalisableRange<float> (-36.0f, 6.0f), 0.0f,
                                                   AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction ([] (float v, int)
-                                                  { return v <= -35.9f ? String ("Silencio") : String (v, 1) + " dB"; })));
+                                                  { return v <= -35.9f ? String ("Silent") : String (v, 1) + " dB"; })));
     return l;
 }
 
@@ -82,7 +83,7 @@ public:
             std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (file));
             std::optional<analysis::MonoAudio> mono;
             if (reader == nullptr)
-                error = "No se puede leer " + file.getFileName() + " (usa WAV, AIFF, FLAC, MP3 u OGG)";
+                error = i18n::tr ("Can't read %1 (use WAV, AIFF, FLAC, MP3 or OGG)", file.getFileName());
             else
                 mono = analysis::readMono (*reader, error, [this] { return threadShouldExit(); });
             if (mono)
@@ -97,7 +98,7 @@ public:
                     result.fileName = file.getFileName();
                     structure::detectSections (result);
                     if (! result.isValid())
-                        error = "El audio es demasiado corto para analizarlo";
+                        error = i18n::tr ("The audio is too short to analyse");
                 }
             }
         }
@@ -250,7 +251,7 @@ void DrummerProcessor::analyseFile (const juce::File& file)
     if (num != 4 || den != 4)
     {
         status = Status::Error;
-        statusText = juce::String::fromUTF8 ("De momento solo 4/4: la canción está en ") + juce::String (num) + "/" + juce::String (den);
+        statusText = i18n::tr ("Only 4/4 for now: the song is in %1/%2", num, den);
         sendChangeMessage();
         return;
     }
@@ -259,7 +260,7 @@ void DrummerProcessor::analyseFile (const juce::File& file)
     ++analysisRun;
     audioFile = file;
     status = Status::Analysing;
-    statusText = "Analizando " + file.getFileName() + " a " + juce::String (host.bpm.load(), 1) + " BPM...";
+    statusText = i18n::tr ("Analysing %1 at %2 BPM...", file.getFileName(), juce::String (host.bpm.load(), 1));
     sendChangeMessage();
 
     job = std::make_unique<AnalysisJob> (*this, file, host.bpm.load(), 4);
@@ -270,8 +271,7 @@ void DrummerProcessor::setAnalysis (SongAnalysis newAnalysis)
 {
     analysis = std::move (newAnalysis);
     status = Status::Ready;
-    statusText = analysis.fileName + juce::String::fromUTF8 (" · ") + juce::String (analysis.numBars) + juce::String::fromUTF8 (" compases · ")
-               + juce::String (analysis.sections.size()) + " secciones";
+    statusText = i18n::tr ("%1 \xc2\xb7 %2 bars \xc2\xb7 %3 sections", analysis.fileName, analysis.numBars, (int) analysis.sections.size());
     regenerate (false);
 }
 

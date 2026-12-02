@@ -1,6 +1,7 @@
 #include "SongView.h"
 #include "Theme.h"
 #include "core/Kit.h"
+#include "i18n/Strings.h"
 
 namespace
 {
@@ -171,7 +172,7 @@ void SongView::paintSections (juce::Graphics& g, juce::Rectangle<float> area)
         g.drawText (letter, text.removeFromLeft (14.0f), juce::Justification::centredLeft, false);
         g.setFont (theme::strong (12.0f));
         g.setColour (theme::text);
-        g.drawText (roleName (s.role), text, juce::Justification::centredLeft, true);
+        g.drawText (i18n::tr (roleName (s.role)), text, juce::Justification::centredLeft, true);
     }
 }
 

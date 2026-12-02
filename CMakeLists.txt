@@ -32,6 +32,8 @@ set(CORE_SOURCES
     Source/analysis/AudioFile.cpp
     Source/analysis/Structure.cpp
     Source/generator/Generator.cpp
+    Source/i18n/Strings.cpp
+    Source/i18n/Spanish.cpp
     Source/control/Controls.cpp
     Source/agent/DrummerAgent.cpp
     Source/agent/Session.cpp)
@@ -94,7 +96,8 @@ target_sources(Tests PRIVATE
     Tests/SamplerTests.cpp
     Tests/MixTests.cpp
     Tests/AgentTests.cpp
-    Tests/ControlTests.cpp)
+    Tests/ControlTests.cpp
+    Tests/I18nTests.cpp)
 target_include_directories(Tests PRIVATE Source Tests)
 target_compile_definitions(Tests PRIVATE
     JUCE_WEB_BROWSER=0

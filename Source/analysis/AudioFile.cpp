@@ -1,5 +1,6 @@
 #include "AudioFile.h"
 #include <cmath>
+#include "i18n/Strings.h"
 
 namespace analysis
 {
@@ -10,18 +11,17 @@ std::optional<MonoAudio> readMono (juce::AudioFormatReader& reader, juce::String
     const int channels = (int) reader.numChannels;
     if (! std::isfinite (rate) || rate < 8000.0 || rate > 768000.0 || channels < 1)
     {
-        error = juce::String::fromUTF8 ("El formato del audio no es válido");
+        error = i18n::tr ("The audio format is not valid");
         return std::nullopt;
     }
     if (channels > maxAudioChannels)
     {
-        error = "El audio tiene " + juce::String (channels) + juce::String::fromUTF8 (" canales: como mucho se analizan ")
-              + juce::String (maxAudioChannels);
+        error = i18n::tr ("The audio has %1 channels: at most %2 can be analysed", channels, maxAudioChannels);
         return std::nullopt;
     }
     if (reader.lengthInSamples <= 0 || (double) reader.lengthInSamples > maxAudioSeconds * rate)
     {
-        error = juce::String::fromUTF8 ("El audio dura más de ") + juce::String ((int) (maxAudioSeconds / 60.0)) + " minutos";
+        error = i18n::tr ("The audio is longer than %1 minutes", (int) (maxAudioSeconds / 60.0));
         return std::nullopt;
     }
 

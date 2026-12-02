@@ -34,6 +34,8 @@ jobs:
           if grep 'warning:' build.log | grep -v '/JUCE/' | grep -v 'jobserver'; then
             echo "::error::The build has warnings"; exit 1
           fi
+      - name: Every UI text has its Spanish translation
+        run: python3 scripts/check_translations.py
       - name: Tests
         run: ./build/Tests_artefacts/Release/Tests
       - name: Validate AU

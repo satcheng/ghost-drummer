@@ -14,18 +14,19 @@ inline constexpr int wavePointsPerBar = 48;
 
 enum class SectionRole : uint8_t { Intro, Verse, Chorus, Bridge, Other, Outro, Break };
 
+// Nombre en inglés: la interfaz lo traduce con i18n::tr y el chat lo usa tal cual
 inline juce::String roleName (SectionRole r)
 {
     switch (r)
     {
         case SectionRole::Intro:  return "Intro";
-        case SectionRole::Verse:  return "Estrofa";
-        case SectionRole::Chorus: return "Estribillo";
-        case SectionRole::Bridge: return "Puente";
-        case SectionRole::Outro:  return "Final";
-        case SectionRole::Break:  return juce::String::fromUTF8 ("Parón");
-        case SectionRole::Other:  return "Parte";
-        default:                  return "Parte";
+        case SectionRole::Verse:  return "Verse";
+        case SectionRole::Chorus: return "Chorus";
+        case SectionRole::Bridge: return "Bridge";
+        case SectionRole::Outro:  return "Outro";
+        case SectionRole::Break:  return "Break";
+        case SectionRole::Other:  return "Part";
+        default:                  return "Part";
     }
 }
 

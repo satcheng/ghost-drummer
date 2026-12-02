@@ -11,6 +11,7 @@
 #include "export/MidiExport.h"
 #include "analysis/Structure.h"
 #include "ui/AgentPanel.h"
+#include "i18n/Strings.h"
 #include "mix/DrumBus.h"
 #include "ui/SongView.h"
 
@@ -106,6 +107,8 @@ int main (int argc, char* argv[])
         return 1;
     }
     juce::ScopedJuceInitialiser_GUI gui;
+    if (const char* lang = std::getenv ("DG_LANG")) // en o es: idioma de la captura (por defecto, el del sistema)
+        i18n::setLanguage (lang);
     const auto cwd = juce::File::getCurrentWorkingDirectory();
     const auto input = cwd.getChildFile (argv[1]);
     const double bpm = juce::String (argv[2]).getDoubleValue();

@@ -354,7 +354,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         PerformedSection info;
         info.firstBar = p.firstBar + s.firstBar;
         info.numBars = s.numBars;
-        info.grooveName = mode == Mode::Tacet ? "espera y entra" : mode == Mode::Light ? g.name + " (ligero)" : g.name;
+        info.grooveName = mode == Mode::Tacet ? "tacet" : mode == Mode::Light ? g.name + " (light)" : g.name;
 
         const auto followSteps = sectionKickAccents (a, s, p.followAccents);
         const auto feelRef = feelReference (g);

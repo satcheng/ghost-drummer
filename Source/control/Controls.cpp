@@ -17,7 +17,7 @@ juce::String Bridge::call (std::function<juce::String (Controls&)> fn)
     {
         {
             std::lock_guard<std::mutex> lock (self->mutex);
-            *result = self->target != nullptr ? run (*self->target) : juce::String::fromUTF8 ("El plugin se ha cerrado.");
+            *result = self->target != nullptr ? run (*self->target) : juce::String ("The plugin has been closed.");
         }
         done->signal();
     });
@@ -28,9 +28,9 @@ juce::String Bridge::call (std::function<juce::String (Controls&)> fn)
         if (done->wait (50))
             return *result;
         if (juce::Thread::currentThreadShouldExit())
-            return juce::String::fromUTF8 ("El plugin se ha cerrado.");
+            return "The plugin has been closed.";
     }
-    return juce::String::fromUTF8 ("El plugin no responde.");
+    return "The plugin is not responding.";
 }
 
 juce::var Bridge::describeSong()

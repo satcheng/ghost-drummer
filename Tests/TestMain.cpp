@@ -1,8 +1,10 @@
 #include <juce_core/juce_core.h>
+#include "i18n/Strings.h"
 
 // Ejecuta todos los juce::UnitTest registrados. Sale con 1 si alguno falla.
 int main()
 {
+    i18n::setLanguage ("en"); // los mensajes no dependen del idioma de la máquina
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);
     runner.runTestsInCategory ("deGuevara");
