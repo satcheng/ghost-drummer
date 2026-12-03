@@ -24,9 +24,9 @@ claude mcp add ghost-drummer -- "$HOME/Library/Application Support/Ghost Drummer
 
 or in any MCP client's config as a stdio server with that command. Then ask things like *"calmer in the bridge"*, *"no fill before the last chorus"* or *"try it funkier"*.
 
-The song structure is detected automatically as a first guess, but that kind of detection always fails on some songs. So the musician can just tell it: *"4-bar intro, verse until 20, chorus from 21, verse again, a pre-chorus at 1:04 and the last chorus"*. The agent calls `set_structure`, and the drummer plays to it: the verse is held back (side stick when it's quiet), the chorus opens up with a crash and a fill into it, the pre-chorus builds.
+The song structure is detected automatically as a first guess, but that kind of detection always fails on some songs. Telling it is optional: correct just one part (*"the chorus starts at 0:45"*, `set_part`) and the rest stays as detected, or describe the whole song (*"4-bar intro, verse until 20, chorus from 21..."*, `set_structure`). Either way the drummer plays to it: the verse is held back (side stick when it's quiet), the chorus opens up with a crash and a fill into it, the pre-chorus builds.
 
-Tools: `get_song`, `set_style`, `set_setting` (intensity, complexity, feel, humanize, follow, room, volume), `set_section` (fill, crash and intensity per section), `new_variation`, `set_structure` / `use_detected_structure`, and `edit_range` / `remove_edit` for a specific moment: *"stop dead at 1:32 until 1:35"*, *"only kick in bar 12"*, *"a fill into 44"*, *"softer from 2:10 to 2:30"*. Positions can be bars as Ableton shows them (`44`, `44.3`, `44.3.2`) or time (`1:32`, `92s`).
+Tools: `get_song`, `set_style`, `set_setting` (intensity, complexity, feel, humanize, follow, room, volume), `set_section` (fill, crash and intensity per section), `new_variation`, `set_part` / `set_structure` / `use_detected_structure`, and `edit_range` / `remove_edit` for a specific moment: *"stop dead at 1:32 until 1:35"*, *"only kick in bar 12"*, *"a fill into 44"*, *"softer from 2:10 to 2:30"*. Positions can be bars as Ableton shows them (`44`, `44.3`, `44.3.2`) or time (`1:32`, `92s`).
 
 The plugin's **Agent** panel shows when an agent is connected and what it changed last, and the song view highlights it and marks every edit.
 

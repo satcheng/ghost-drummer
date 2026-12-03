@@ -19,6 +19,11 @@ void detectSections (SongAnalysis& analysis);
 // de siempre. starts va en orden, empieza en 0 y cada uno dentro de la canción.
 void setSections (SongAnalysis& analysis, const std::vector<std::pair<int, SectionRole>>& starts);
 
+// Corrige una sola parte y deja el resto como estaba: [fromBar, toBar) pasa a ser role. Con
+// toBar < 0 llega hasta donde acababa la sección en la que empieza. Las secciones que no se tocan
+// conservan sus ajustes.
+void setPart (SongAnalysis& analysis, int fromBar, int toBar, SectionRole role);
+
 // Energía media de una sección y ajustes iniciales de fill y crash (los usan las dos de arriba)
 float sectionEnergy (const SongAnalysis& analysis, int firstBar, int numBars);
 void applyDefaults (std::vector<Section>& sections);

@@ -83,6 +83,7 @@ countries: es mx ar co cl pe ve uy ec bo py cr pa do gt hn sv ni cu pr
 "Pre-chorus" = "Preestribillo"
 "New structure: %1 parts" = "Estructura nueva: %1 partes"
 "Detected structure" = "Estructura detectada"
+"%1 in %2" = "%1 en %2"
 "Intro" = "Intro"
 "Verse" = "Estrofa"
 "Chorus" = "Estribillo"

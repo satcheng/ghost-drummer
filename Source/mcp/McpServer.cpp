@@ -112,6 +112,15 @@ juce::var callTool (control::Controls& c, const juce::String& name, const juce::
         const bool failed = ! r.isObject() || r.hasProperty ("error");
         return toolResult (failed ? r["error"].toString() : r["done"].toString(), failed);
     }
+    if (name == "set_part")
+    {
+        const auto& to = args["to"];
+        if (! args["role"].isString() || ! args["from"].isString() || ! (to.isVoid() || to.isString()))
+            return toolResult ("role and from must be strings, and to a string if given", true);
+        const auto r = c.setPart (args["role"].toString(), args["from"].toString(), to.toString());
+        const bool failed = ! r.isObject() || r.hasProperty ("error");
+        return toolResult (failed ? r["error"].toString() : r["done"].toString(), failed);
+    }
     if (name == "use_detected_structure")
         return changeResult (c.useDetectedStructure(), "Back to the detected structure");
     if (name == "remove_edit")
@@ -144,7 +153,7 @@ juce::String instructions()
 
 - Call get_song first: it gives tempo, sections (index from 0, bars and time as the musician sees them in Ableton, role, energy, fill, crash, section intensity), the edits and the global settings.
 - Global settings (set_setting): intensity, complexity, humanize, follow (how much the kick follows the take's low accents) and room go from 0 to 1; feel in ms from -30 (ahead) to 30 (behind); volume in dB from -36 to 6. Complexity adds, in order: kick answers (0.6), snare ghost notes (0.65), double kick (0.75), sixteenth hi-hat in loud parts (0.8), more varied real-drummer grooves (0.85).
-- The detected structure is only a first guess and often wrong (verse and chorus can sound alike to the analysis). If the musician describes the song ("4-bar intro, verse until 20, chorus from 21...", or in seconds) or says a part is wrong, call set_structure with every part in order: where it starts and what it is. Parts with the same role play the same groove; verse is held back, chorus opens up, a pre_chorus builds into the chorus. Ask how the song goes if it matters and you don't know. use_detected_structure goes back to the analysis.
+- The detected structure is only a first guess and often wrong (verse and chorus can sound alike to the analysis). The musician doesn't have to describe the song: by default the detected structure is used. If they correct one part ("the chorus starts at 0:45", "29 to 44 is a chorus"), call set_part, which keeps everything else. Only if they describe the whole song ("4-bar intro, verse until 20, chorus from 21..."), call set_structure with every part in order. Parts with the same role play the same groove; verse is held back, chorus opens up, a pre_chorus builds into the chorus. Ask how the song goes if it matters and you don't know. use_detected_structure goes back to the analysis.
 - Per section (set_section): fill 1/0 at the end, crash 1/0 on entry, intensity -0.5 to 0.5 on top of the global one.
 - A Break section is silent by default (the band stops). To have the drummer play softly there (hi-hat and kick) instead, give it a section intensity above 0.
 - For a specific moment (edit_range): positions as Ableton shows them, either bars ("44" is the whole bar, "44.3" beat 3, "44.3.2" its second sixteenth) or time from the start of the arrangement ("1:32", "1:32.5", "92s"). Musicians often speak in seconds: pass their time as is; the plugin converts it and answers with both. Actions: stop (hit with the band and silence until "to"), silence, kick_only, cymbals_only, no_snare, crash (only "from"), fill (ends at "to", up to 4 beats), louder and softer (amount 0.05-0.5, default 0.25). "to" is where it ends, like a loop end in Ableton: "46" ends where bar 46 begins, so bars 44 and 45 are "from":"44","to":"46". Without "to" it lasts until the end of the "from" bar. Edits stay when settings change; list them with get_song and undo them with remove_edit.
@@ -186,6 +195,11 @@ juce::var toolList()
                                                                      { "required", array ({ "start", "role" }) },
                                                                      { "additionalProperties", false } }) } }) } }),
               array ({ "sections" })),
+        tool ("set_part", "Correct one part of the structure and keep the rest: from \"from\" (bars like \"29\" or time like \"0:45\", rounded to the nearest bar) until \"to\" (where it ends, like a loop end) or, without it, until where the part it starts in ended.",
+              object ({ { "role", object ({ { "type", "string" }, { "enum", array ({ "intro", "verse", "pre_chorus", "chorus", "bridge", "solo", "outro", "break" }) } }) },
+                        { "from", object ({ { "type", "string" } }) },
+                        { "to", object ({ { "type", "string" } }) } }),
+              array ({ "role", "from" })),
         tool ("use_detected_structure", "Go back to the structure the analysis detected.", none, noneRequired),
         tool ("remove_edit", "Undo edits from edit_range: one by its id from get_song (ids after it move down by one), or all of them.",
               object ({ { "id", object ({ { "type", "integer" }, { "minimum", 0 } }) },

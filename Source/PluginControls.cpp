@@ -235,23 +235,83 @@ juce::String DrummerProcessor::removeEdit (int id)
     return {};
 }
 
+namespace
+{
+const std::map<juce::String, SectionRole>& roleIds()
+{
+    static const std::map<juce::String, SectionRole> roles {
+        { "intro", SectionRole::Intro }, { "verse", SectionRole::Verse }, { "pre_chorus", SectionRole::PreChorus },
+        { "chorus", SectionRole::Chorus }, { "bridge", SectionRole::Bridge }, { "solo", SectionRole::Other },
+        { "outro", SectionRole::Outro }, { "break", SectionRole::Break } };
+    return roles;
+}
+
+juce::var outcome (const char* key, const juce::String& text)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty (key, text);
+    return juce::var (o);
+}
+} // namespace
+
+juce::String DrummerProcessor::describeSections() const
+{
+    juce::StringArray parts;
+    const int bpb = analysis.beatsPerBar;
+    for (auto& s : analysis.sections)
+    {
+        const int first = currentParams().firstBar + s.firstBar;
+        parts.add (roleName (s.role) + " " + juce::String (first + 1) + "-" + juce::String (first + s.numBars) + " ("
+                   + position::time (first * (double) bpb, analysis.bpm) + ")");
+    }
+    return parts.joinIntoString (", ");
+}
+
+juce::var DrummerProcessor::setPart (const juce::String& roleText, const juce::String& fromText, const juce::String& toText)
+{
+    if (! analysis.isValid())
+        return outcome ("error", "There is no song yet");
+    const auto role = roleIds().find (roleText);
+    if (role == roleIds().end())
+        return outcome ("error", "Unknown role: " + roleText);
+    const int bpb = analysis.beatsPerBar;
+    const double origin = currentParams().firstBar * (double) bpb;
+    auto barOf = [&] (const juce::String& text, int& bar)
+    {
+        const auto at = position::parse (text, analysis.bpm, bpb);
+        if (! at)
+            return false;
+        bar = (int) std::lround ((at->beat - origin) / bpb); // las partes empiezan en un compás: el más cercano
+        return true;
+    };
+    int from = 0, to = -1;
+    if (! barOf (fromText, from))
+        return outcome ("error", "Can't read the position '" + fromText + "': use bars like 44 or time like 1:32");
+    if (toText.trim().isNotEmpty() && ! barOf (toText, to))
+        return outcome ("error", "Can't read the position '" + toText + "'");
+    if (from < 0 || from >= analysis.numBars)
+        return outcome ("error", "'" + fromText + "' is outside the song, which ends at bar " + juce::String (currentParams().firstBar + analysis.numBars + 1)
+                                     + " (" + position::time (origin + analysis.numBars * (double) bpb, analysis.bpm) + ")");
+    if (to >= 0 && to <= from)
+        return outcome ("error", "The end has to be at least a bar after the start");
+
+    structure::setPart (analysis, from, to, role->second);
+    regenerate (false);
+    for (auto& s : analysis.sections)
+        if (s.firstBar == from)
+            noteAgent (i18n::tr ("%1 in %2", i18n::tr (roleName (s.role)), sectionName ((int) (&s - analysis.sections.data()))), s.firstBar, s.firstBar + s.numBars);
+    return outcome ("done", "Structure now: " + describeSections() + ". The other parts and their settings are kept.");
+}
+
 juce::var DrummerProcessor::setStructure (const juce::var& list)
 {
-    auto result = [] (const char* key, const juce::String& text)
-    {
-        auto* o = new juce::DynamicObject();
-        o->setProperty (key, text);
-        return juce::var (o);
-    };
+    const auto& result = outcome;
     if (! analysis.isValid())
         return result ("error", "There is no song yet");
     if (! list.isArray() || list.size() < 1 || list.size() > 64)
         return result ("error", "sections must be a list of 1 to 64 parts");
 
-    static const std::map<juce::String, SectionRole> roles {
-        { "intro", SectionRole::Intro }, { "verse", SectionRole::Verse }, { "pre_chorus", SectionRole::PreChorus },
-        { "chorus", SectionRole::Chorus }, { "bridge", SectionRole::Bridge }, { "solo", SectionRole::Other },
-        { "outro", SectionRole::Outro }, { "break", SectionRole::Break } };
+    const auto& roles = roleIds();
     const int bpb = analysis.beatsPerBar;
     const double origin = currentParams().firstBar * (double) bpb;
     std::vector<std::pair<int, SectionRole>> starts;
@@ -287,14 +347,7 @@ juce::var DrummerProcessor::setStructure (const juce::var& list)
     regenerate (false);
     noteAgent (i18n::tr ("New structure: %1 parts", (int) analysis.sections.size()), 0.0, analysis.numBars);
 
-    juce::StringArray parts;
-    for (auto& s : analysis.sections)
-    {
-        const int first = currentParams().firstBar + s.firstBar;
-        parts.add (roleName (s.role) + " " + juce::String (first + 1) + "-" + juce::String (first + s.numBars) + " ("
-                   + position::time (first * (double) bpb, analysis.bpm) + ")");
-    }
-    return result ("done", "Structure set, in bars: " + parts.joinIntoString (", ") + "." + note
+    return result ("done", "Structure set, in bars: " + describeSections() + "." + note
                                + " Section settings went back to their defaults; edits are kept.");
 }
 

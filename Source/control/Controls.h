@@ -27,6 +27,8 @@ struct Controls
     // Estructura que da el músico: lista de {"start": posición, "role": tipo}. {"done"} o {"error"}
     virtual juce::var setStructure (const juce::var& sections) = 0;
     virtual juce::String useDetectedStructure() = 0; // vuelve a la que detectó el análisis
+    // Corrige una sola parte («el estribillo empieza en el 0:45»); to vacío: hasta donde acababa
+    virtual juce::var setPart (const juce::String& role, const juce::String& from, const juce::String& to) = 0;
 };
 
 // Para usar Controls desde otro hilo: cada llamada se ejecuta en el hilo de mensajes, como si el
@@ -50,6 +52,7 @@ public:
     juce::String removeEdit (int id) override;
     juce::var setStructure (const juce::var& sections) override;
     juce::String useDetectedStructure() override;
+    juce::var setPart (const juce::String& role, const juce::String& from, const juce::String& to) override;
 
     static constexpr int timeoutMs = 5000;
 

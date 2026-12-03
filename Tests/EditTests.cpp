@@ -234,6 +234,28 @@ public:
             expect (back.sections[2].role == SectionRole::PreChorus);
         }
 
+        beginTest ("set_part corrige una parte y deja el resto");
+        {
+            auto b = song(); // estrofa 0-7 y estribillo 8-15, detectadas
+            b.sections[0].intensityOffset = 0.3f;  // ajuste del músico en la estrofa
+            b.sections[1].intensityOffset = -0.2f; // y en el estribillo
+            structure::setPart (b, 12, -1, SectionRole::Bridge); // «del 13 al final es un puente»
+            expectEquals ((int) b.sections.size(), 3);
+            expect (b.sections[0].role == SectionRole::Verse);
+            expectWithinAbsoluteError (b.sections[0].intensityOffset, 0.3f, 1e-6f, "la estrofa no se toca");
+            expectEquals (b.sections[1].firstBar, 8);
+            expectEquals (b.sections[1].numBars, 4);
+            expect (b.sections[2].role == SectionRole::Bridge);
+            expectEquals (b.sections[2].numBars, 4);
+            expect (b.structureFromMusician);
+
+            structure::setPart (b, 2, 6, SectionRole::PreChorus); // en medio de la estrofa
+            expectEquals ((int) b.sections.size(), 5);
+            expect (b.sections[1].role == SectionRole::PreChorus && b.sections[1].firstBar == 2 && b.sections[1].numBars == 4);
+            expect (b.sections[0].role == SectionRole::Verse && b.sections[2].role == SectionRole::Verse);
+            expectEquals (b.sections[0].label, b.sections[2].label, "las dos mitades de la estrofa son la misma parte");
+        }
+
         beginTest ("La detección automática vuelve a marcarla como detectada");
         {
             auto b = a;

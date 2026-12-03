@@ -63,6 +63,11 @@ juce::var Bridge::setStructure (const juce::var& sections)
     return callForObject ([copy] (Controls& c) { return c.setStructure (copy); });
 }
 
+juce::var Bridge::setPart (const juce::String& role, const juce::String& from, const juce::String& to)
+{
+    return callForObject ([role, from, to] (Controls& c) { return c.setPart (role, from, to); });
+}
+
 juce::String Bridge::useDetectedStructure()
 {
     return call ([] (Controls& c) { return c.useDetectedStructure(); });
