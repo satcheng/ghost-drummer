@@ -170,6 +170,25 @@ public:
         const double b3 = (p.firstBar + 3) * 4.0;
         expect (std::none_of (p5.hits.begin(), p5.hits.end(), [&] (auto& h) { return h.beat >= b3 + 0.1 && h.beat < b3 + 3.9; }));
 
+        beginTest (juce::String::fromUTF8 ("Un parón calla, y con intensidad de sección toca suave"));
+        {
+            auto withBreak = a;
+            withBreak.sections = { { 0, 6, 0, SectionRole::Verse, 0.4f, false, false, 0.0f },
+                                   { 6, 2, 2, SectionRole::Break, 0.1f, false, false, 0.0f },
+                                   { 8, 8, 1, SectionRole::Chorus, 0.9f, false, true, 0.0f } };
+            const double from = (p.firstBar + 6) * 4.0 + 0.1, to = (p.firstBar + 8) * 4.0 - 0.1;
+            auto inBreak = [&] (const Performance& perf)
+            {
+                return (int) std::count_if (perf.hits.begin(), perf.hits.end(), [&] (auto& h) { return h.beat >= from && h.beat < to; });
+            };
+            expectEquals (inBreak (generator::generate (withBreak, lib, p)), 0);
+            withBreak.sections[1].intensityOffset = 0.3f;
+            const auto soft = generator::generate (withBreak, lib, p);
+            expectGreaterThan (inBreak (soft), 8);
+            expect (std::none_of (soft.hits.begin(), soft.hits.end(), [&] (auto& h) { return h.beat >= from && h.beat < to && h.piece == kit::Snare; }),
+                    "sin caja: solo platos y bombo");
+        }
+
         beginTest ("Todos los estilos generan");
         for (int s = 0; s < groove::NumStyles; ++s)
         {

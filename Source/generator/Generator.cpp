@@ -341,10 +341,12 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         // - sección floja (o intro tranquila): versión ligera del groove, solo platos y bombo en 1 y 3;
         //   en la intro, anticipa el groove de la sección que viene
         // - resto: el groove completo
+        // Un parón calla, salvo que se le suba la intensidad: entonces toca la versión ligera
         enum class Mode { Tacet, Light, Full };
         const bool intro = s.role == SectionRole::Intro;
         const bool isBreak = s.role == SectionRole::Break;
-        const Mode mode = (isBreak || (intro && level < 0.3f)) ? Mode::Tacet
+        const Mode mode = isBreak ? (s.intensityOffset > 0.0f ? Mode::Light : Mode::Tacet)
+                        : (intro && level < 0.3f) ? Mode::Tacet
                         : (level < 0.3f || (intro && level < 0.45f)) ? Mode::Light
                         : Mode::Full;
         const auto& ref = ((intro || isBreak) && ! isLast) ? a.sections[si + 1] : s;
