@@ -51,6 +51,7 @@ private:
     juce::String transientMessage, lastHostStatus;
     int transientTicks = 0;
     bool agentWasConnected = false;
+    int agentNoteShown = 0;
 
     juce::Rectangle<int> songPanel, agentPanel, statusPill;
 

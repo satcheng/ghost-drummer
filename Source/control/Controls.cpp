@@ -33,17 +33,32 @@ juce::String Bridge::call (std::function<juce::String (Controls&)> fn)
     return "The plugin is not responding.";
 }
 
-juce::var Bridge::describeSong()
+juce::var Bridge::callForObject (std::function<juce::var (Controls&)> fn)
 {
-    auto song = std::make_shared<juce::var>();
-    const auto error = call ([song] (Controls& c) { *song = c.describeSong(); return juce::String(); });
+    auto out = std::make_shared<juce::var>();
+    const auto error = call ([out, run = std::move (fn)] (Controls& c) { *out = run (c); return juce::String(); });
     if (error.isNotEmpty())
     {
         auto* o = new juce::DynamicObject();
         o->setProperty ("error", error);
         return juce::var (o);
     }
-    return *song;
+    return *out;
+}
+
+juce::var Bridge::describeSong()
+{
+    return callForObject ([] (Controls& c) { return c.describeSong(); });
+}
+
+juce::var Bridge::editRange (const juce::String& action, const juce::String& from, const juce::String& to, double amount)
+{
+    return callForObject ([action, from, to, amount] (Controls& c) { return c.editRange (action, from, to, amount); });
+}
+
+juce::String Bridge::removeEdit (int id)
+{
+    return call ([id] (Controls& c) { return c.removeEdit (id); });
 }
 
 juce::String Bridge::setStyle (const juce::String& style)

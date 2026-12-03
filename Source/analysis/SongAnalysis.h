@@ -44,6 +44,35 @@ struct Section
     float intensityOffset = 0.0f; // -0.5..0.5 sobre la intensidad global
 };
 
+// Cambio en un tramo concreto de la canción, encima de lo que genera la sección (lo pide el agente)
+enum class EditAction : uint8_t { Stop, Silence, KickOnly, CymbalsOnly, NoSnare, Crash, Fill, Dynamics };
+inline constexpr int numEditActions = 8;
+
+// Nombre en inglés: lo usa el agente tal cual y la interfaz lo traduce con i18n::tr
+inline juce::String editActionName (EditAction a)
+{
+    switch (a)
+    {
+        case EditAction::Stop:        return "stop";
+        case EditAction::Silence:     return "silence";
+        case EditAction::KickOnly:    return "kick_only";
+        case EditAction::CymbalsOnly: return "cymbals_only";
+        case EditAction::NoSnare:     return "no_snare";
+        case EditAction::Crash:       return "crash";
+        case EditAction::Fill:        return "fill";
+        case EditAction::Dynamics:    return "dynamics";
+        default:                      return "stop";
+    }
+}
+
+struct Edit
+{
+    double fromBeat = 0.0;   // en negras desde el inicio de la toma
+    double toBeat = 0.0;     // donde acaba (no incluido); en crash, igual a fromBeat
+    EditAction action = EditAction::Stop;
+    float amount = 0.0f;     // dynamics: -0.5..0.5 sobre el volumen del tramo
+};
+
 struct SongAnalysis
 {
     juce::String fileName;
@@ -60,6 +89,8 @@ struct SongAnalysis
     std::vector<std::array<float, numBarFeatures>> barFeatures;
     std::vector<float> wave;        // pico por punto, wavePointsPerBar por compás (0..1)
     std::vector<Section> sections;
+    std::vector<Edit> edits;        // en el orden en que se pidieron; se aplican en ese orden
+    static constexpr int maxEdits = 200;
 
     bool isValid() const { return numBars > 0 && (int) barEnergy.size() == numBars; }
     int stepsPerBar() const { return beatsPerBar * stepsPerBeat; }
@@ -77,7 +108,7 @@ struct SongAnalysis
     // ---- Persistencia (se guarda dentro del proyecto de Ableton) ----
     void write (juce::OutputStream& out) const
     {
-        out.writeInt (3); // versión
+        out.writeInt (4); // versión
         out.writeString (fileName);
         out.writeDouble (bpm);
         out.writeInt (beatsPerBar);
@@ -105,6 +136,14 @@ struct SongAnalysis
             out.writeBool (s.crash);
             out.writeFloat (s.intensityOffset);
         }
+        out.writeInt ((int) edits.size());
+        for (auto& e : edits)
+        {
+            out.writeDouble (e.fromBeat);
+            out.writeDouble (e.toBeat);
+            out.writeByte ((char) e.action);
+            out.writeFloat (e.amount);
+        }
         out.writeInt (endMarker);
     }
 
@@ -112,8 +151,8 @@ struct SongAnalysis
     // se usa como índice y se limpian los valores no finitos.
     bool read (juce::InputStream& in)
     {
-        const int version = in.readInt(); // la 2 no guardaba el desfase
-        if (version != 2 && version != 3)
+        const int version = in.readInt(); // la 2 no guardaba el desfase; la 4 añade los cambios por tramos
+        if (version < 2 || version > 4)
             return false;
         fileName = in.readString();
         bpm = in.readDouble();
@@ -150,6 +189,27 @@ struct SongAnalysis
             s.fill = in.readBool();
             s.crash = in.readBool();
             s.intensityOffset = juce::jlimit (-0.5f, 0.5f, finite (in.readFloat()));
+        }
+        edits.clear();
+        if (version >= 4)
+        {
+            const int ne = in.readInt();
+            if (ne < 0 || ne > maxEdits)
+                return false;
+            const double songBeats = numBars * (double) beatsPerBar;
+            for (int i = 0; i < ne; ++i)
+            {
+                Edit e;
+                e.fromBeat = in.readDouble();
+                e.toBeat = in.readDouble();
+                const int action = (int) (unsigned char) in.readByte();
+                e.amount = juce::jlimit (-0.5f, 0.5f, finite (in.readFloat()));
+                if (! std::isfinite (e.fromBeat) || ! std::isfinite (e.toBeat) || e.fromBeat < 0.0 || e.toBeat < e.fromBeat
+                    || e.toBeat > songBeats || action >= numEditActions)
+                    return false;
+                e.action = (EditAction) action;
+                edits.push_back (e);
+            }
         }
         if (in.readInt() != endMarker)
             return false;

@@ -16,6 +16,8 @@ struct Target : control::Controls
     juce::String setGlobal (const juce::String&, double) override { ++calls; return "fuera de rango"; }
     juce::String setSection (int, const juce::String&, double) override { ++calls; return {}; }
     juce::String newVariation() override { ++calls; return {}; }
+    juce::var editRange (const juce::String&, const juce::String&, const juce::String&, double) override { ++calls; return {}; }
+    juce::String removeEdit (int) override { ++calls; return {}; }
 };
 
 // Ejecuta fn en otro hilo mientras este (el de mensajes) atiende las llamadas

@@ -264,6 +264,78 @@ std::vector<int> sectionKickAccents (const SongAnalysis& a, const Section& s, fl
     return out;
 }
 
+// Cambios por tramos (los pide el agente), encima de lo generado y en el orden en que se pidieron.
+// Un golpe cuenta como dentro del tramo por su sitio en la rejilla, no por su microtiming.
+void applyEdits (Performance& perf, const SongAnalysis& a, const Params& p, std::string& lastFillFigure)
+{
+    const double origin = p.firstBar * (double) a.beatsPerBar;
+    constexpr double slack = 0.125; // media semicorchea: el feel puede adelantar un golpe del tramo
+    auto inside = [] (const DrumHit& h, double from, double to) { return h.beat >= from - slack && h.beat < to - slack; };
+    auto levelAt = [&] (double takeBeat)
+    {
+        const int bar = (int) (takeBeat / a.beatsPerBar);
+        for (auto& s : a.sections)
+            if (bar >= s.firstBar && bar < s.firstBar + s.numBars)
+                return sectionLevel (s, p);
+        return 0.5f;
+    };
+    auto keepOnly = [&] (double from, double to, auto keep)
+    {
+        perf.hits.erase (std::remove_if (perf.hits.begin(), perf.hits.end(), [&] (const DrumHit& h)
+                         { return inside (h, from, to) && ! keep (h.piece); }), perf.hits.end());
+    };
+    auto accent = [&] (double at, float velocity)
+    {
+        // Crash con bombo; el plato que marcaba el tiempo en ese golpe se quita
+        perf.hits.erase (std::remove_if (perf.hits.begin(), perf.hits.end(), [&] (const DrumHit& h)
+                         { return std::abs (h.beat - at) < slack && kit::isTimeKeeper (h.piece); }), perf.hits.end());
+        perf.hits.push_back ({ at, kit::Crash, velocity });
+        perf.hits.push_back ({ at, kit::Kick, velocity * 0.95f });
+    };
+
+    for (size_t i = 0; i < a.edits.size(); ++i)
+    {
+        const auto& e = a.edits[i];
+        const double from = origin + e.fromBeat, to = origin + e.toBeat;
+        const float level = levelAt (e.fromBeat);
+        switch (e.action)
+        {
+            case EditAction::Silence:     keepOnly (from, to, [] (int) { return false; }); break;
+            case EditAction::KickOnly:    keepOnly (from, to, [] (int piece) { return piece == kit::Kick; }); break;
+            case EditAction::CymbalsOnly: keepOnly (from, to, [] (int piece) { return kit::isTimeKeeper (piece); }); break;
+            case EditAction::NoSnare:     keepOnly (from, to, [] (int piece) { return piece != kit::Snare && piece != kit::SideStick; }); break;
+            case EditAction::Stop: // parón: golpe con la banda y silencio hasta el final del tramo
+                keepOnly (from, to, [] (int) { return false; });
+                accent (from, juce::jlimit (0.6f, 1.0f, 0.55f + 0.5f * level));
+                break;
+            case EditAction::Crash:
+                accent (from, juce::jlimit (0.6f, 1.0f, 0.55f + 0.5f * level));
+                break;
+            case EditAction::Fill:
+            {
+                // Termina donde acaba el tramo; hasta 4 tiempos, como los fills de final de sección
+                const int beats = juce::jlimit (1, 4, (int) std::lround (to - from));
+                const double start = to - beats;
+                keepOnly (start, to, [] (int) { return false; });
+                juce::Random rng ((juce::int64) p.seed * 7919 + (juce::int64) i * 104729 + (juce::int64) std::llround (e.fromBeat * 4.0));
+                const int subdivision = p.style == groove::Shuffle ? 3 : a.bpm > 150.0 ? 2 : 4;
+                const int firstTick = (4 - beats) * ticksPerBeat;
+                for (auto& h : makeFill (beats, subdivision, level, p.complexity > 0.5f, rng, lastFillFigure))
+                    perf.hits.push_back ({ start + (h.offset - firstTick) / (double) ticksPerBeat, h.piece, h.velocity / 127.0f });
+                break;
+            }
+            case EditAction::Dynamics:
+                for (auto& h : perf.hits)
+                    if (inside (h, from, to))
+                        h.velocity = juce::jlimit (0.02f, 1.0f, h.velocity * (1.0f + e.amount));
+                break;
+        }
+    }
+    // Nada antes del compás de la toma (como en el resto del generador)
+    for (auto& h : perf.hits)
+        h.beat = juce::jmax (origin, h.beat);
+}
+
 bool hasPieceNear (const std::vector<groove::Hit>& bar, int tick, int tolerance, std::initializer_list<int> pieces)
 {
     return std::any_of (bar.begin(), bar.end(), [&] (auto& h)
@@ -512,6 +584,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         perf.sections.push_back (info);
     }
 
+    applyEdits (perf, a, p, lastFillFigure);
     perf.sort();
     return perf;
 }
