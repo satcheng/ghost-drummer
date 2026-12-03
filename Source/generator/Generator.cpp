@@ -348,7 +348,12 @@ bool hasPieceNear (const std::vector<groove::Hit>& bar, int tick, int tolerance,
 
 float sectionLevel (const Section& s, const Params& p)
 {
-    return juce::jlimit (0.0f, 1.0f, 0.125f + 0.75f * s.energy + 0.9f * (p.intensity - 0.5f) + s.intensityOffset);
+    // Cada parte como la toca un batería: la estrofa se contiene y el estribillo se abre, aunque en la
+    // toma (una guitarra sola, por ejemplo) suenen parecidos
+    const float role = s.role == SectionRole::Verse ? -0.08f
+                     : s.role == SectionRole::Chorus ? 0.08f
+                     : s.role == SectionRole::Bridge ? -0.04f : 0.0f;
+    return juce::jlimit (0.0f, 1.0f, 0.125f + 0.75f * s.energy + 0.9f * (p.intensity - 0.5f) + role + s.intensityOffset);
 }
 
 Performance generate (const SongAnalysis& a, const groove::Library& lib, const Params& p)
@@ -465,14 +470,22 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             }
             else if (mode == Mode::Light)
             {
-                hits.erase (std::remove_if (hits.begin(), hits.end(), [] (auto& h)
+                // Una estrofa floja mantiene el 2 y el 4, pero en el aro (side stick)
+                const bool rimOnBackbeat = s.role == SectionRole::Verse;
+                hits.erase (std::remove_if (hits.begin(), hits.end(), [&] (auto& h)
                 {
                     const bool kickOnOneOrThree = h.piece == kit::Kick
                         && (std::abs (h.offset) < stepTicks / 2 || std::abs (h.offset - 2 * ticksPerBeat) < stepTicks / 2);
-                    return ! (kit::isTimeKeeper (h.piece) || kickOnOneOrThree);
+                    const bool backbeat = rimOnBackbeat && h.piece == kit::Snare && h.velocity >= 60
+                        && (std::abs (h.offset - ticksPerBeat) < stepTicks / 2 || std::abs (h.offset - 3 * ticksPerBeat) < stepTicks / 2);
+                    return ! (kit::isTimeKeeper (h.piece) || kickOnOneOrThree || backbeat);
                 }), hits.end());
                 for (auto& h : hits)
+                {
+                    if (h.piece == kit::Snare)
+                        h.piece = kit::SideStick;
                     h.velocity = (uint8_t) juce::jmax (1, h.velocity * 3 / 4);
+                }
             }
 
             std::vector<groove::Hit> fillHits; // con su propio volumen: crece hacia la sección siguiente
@@ -488,6 +501,8 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                 int fillBeats = rise > 0.4f && p.complexity > 0.65f && mode == Mode::Full ? 4
                               : rise > -0.15f ? 2
                               : rise > -0.35f ? 1 : 0;
+                if (next.role == SectionRole::Chorus && s.role != SectionRole::Chorus)
+                    fillBeats = juce::jmax (fillBeats, 2); // al estribillo se entra con un fill
                 if (mode != Mode::Full)
                     fillBeats = juce::jmin (fillBeats, 1); // anacrusa o remate corto
                 if (fillBeats > 0)
@@ -557,8 +572,10 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                         hits.push_back ({ (int16_t) tick, kit::Kick, 96 });
                 }
 
-            // Dinámica: compases más fuertes que la media de la sección suenan más
-            const float barGain = juce::jlimit (0.5f, 1.2f, 0.6f + 0.6f * level + 0.25f * (a.barEnergy[(size_t) bar] - s.energy));
+            // Dinámica: compases más fuertes que la media de la sección suenan más. El preestribillo
+            // crece hacia el estribillo.
+            const float build = s.role == SectionRole::PreChorus && s.numBars > 1 ? 0.85f + 0.3f * (float) i / (float) (s.numBars - 1) : 1.0f;
+            const float barGain = juce::jlimit (0.5f, 1.25f, (0.6f + 0.6f * level + 0.25f * (a.barEnergy[(size_t) bar] - s.energy)) * build);
             const auto groovePart = hits.size();
             hits.insert (hits.end(), fillHits.begin(), fillHits.end());
             for (size_t hi = 0; hi < hits.size(); ++hi)

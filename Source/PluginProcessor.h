@@ -119,6 +119,8 @@ public:
     juce::String newVariation() override;
     juce::var editRange (const juce::String& action, const juce::String& from, const juce::String& to, double amount) override;
     juce::String removeEdit (int id) override;
+    juce::var setStructure (const juce::var& sections) override;
+    juce::String useDetectedStructure() override;
 
     // Lo último que cambió el agente, para la interfaz: texto ya traducido y tramo en compases de la
     // toma (-1 si no es un tramo). serial cambia con cada cambio.

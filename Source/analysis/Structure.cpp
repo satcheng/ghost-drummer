@@ -205,6 +205,7 @@ std::vector<int> segment (const std::vector<float>& nov, const std::vector<float
 void detectSections (SongAnalysis& a)
 {
     a.sections.clear();
+    a.structureFromMusician = false;
     const int n = a.numBars;
     if (n <= 0)
         return;
@@ -343,7 +344,7 @@ void detectSections (SongAnalysis& a)
     // Letras en orden de aparición, sin contar intro ni final
     std::map<int, int> letters;
     for (auto& s : secs)
-        if (s.role != SectionRole::Intro && s.role != SectionRole::Outro && s.role != SectionRole::Break && ! letters.count (s.label))
+        if (SongAnalysis::hasLetter (s.role) && ! letters.count (s.label))
         {
             const int next = (int) letters.size();
             letters[s.label] = next;
@@ -351,17 +352,59 @@ void detectSections (SongAnalysis& a)
     for (auto& s : secs)
         s.label = letters.count (s.label) ? letters[s.label] : 25;
 
-    // Ajustes iniciales: crash al entrar si no es la primera y no baja mucho la energía;
-    // fill al final salvo en la última
+    applyDefaults (secs);
+    a.sections = std::move (secs);
+}
+
+float sectionEnergy (const SongAnalysis& a, int firstBar, int numBars)
+{
+    return mean (a.barEnergy, firstBar, firstBar + numBars);
+}
+
+// Ajustes iniciales: crash al entrar si no es la primera y no baja mucho la energía (o si entra el
+// estribillo); fill al final salvo en la última y antes de un parón
+void applyDefaults (std::vector<Section>& secs)
+{
     for (size_t i = 0; i < secs.size(); ++i)
     {
         auto& s = secs[i];
         const bool nextIsBreak = i + 1 < secs.size() && secs[i + 1].role == SectionRole::Break;
-        s.crash = i > 0 && s.energy >= secs[i - 1].energy - 0.15f && s.role != SectionRole::Outro && s.role != SectionRole::Break;
+        s.crash = i > 0 && (s.energy >= secs[i - 1].energy - 0.15f || s.role == SectionRole::Chorus)
+               && s.role != SectionRole::Outro && s.role != SectionRole::Break;
         if (i > 0 && secs[i - 1].role == SectionRole::Break && s.role != SectionRole::Outro)
             s.crash = true; // se vuelve del parón con crash
         s.fill = i + 1 < secs.size() && ! nextIsBreak;
+        s.intensityOffset = 0.0f;
     }
+}
+
+void setSections (SongAnalysis& a, const std::vector<std::pair<int, SectionRole>>& starts)
+{
+    std::vector<Section> secs;
+    std::map<int, int> letters; // por tipo de parte, en orden de aparición
+    for (size_t i = 0; i < starts.size(); ++i)
+    {
+        Section s;
+        s.firstBar = starts[i].first;
+        s.numBars = (i + 1 < starts.size() ? starts[i + 1].first : a.numBars) - s.firstBar;
+        s.role = starts[i].second;
+        s.energy = sectionEnergy (a, s.firstBar, s.numBars);
+        if (SongAnalysis::hasLetter (s.role))
+        {
+            const int key = (int) s.role;
+            if (! letters.count (key))
+            {
+                const int next = (int) letters.size();
+                letters[key] = next;
+            }
+            s.label = letters[key];
+        }
+        else
+            s.label = 25;
+        secs.push_back (s);
+    }
+    applyDefaults (secs);
     a.sections = std::move (secs);
+    a.structureFromMusician = true;
 }
 } // namespace structure

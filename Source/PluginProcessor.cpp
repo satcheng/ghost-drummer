@@ -372,11 +372,31 @@ void DrummerProcessor::analyseListened()
 
 void DrummerProcessor::setAnalysis (SongAnalysis newAnalysis)
 {
-    // Al volver a analizar la misma canción (más compases), los cambios por tramos se mantienen
-    if (newAnalysis.edits.empty() && analysis.isValid() && std::abs (analysis.bpm - newAnalysis.bpm) < 0.01)
+    // Al volver a analizar la misma canción (más compases), se mantienen los cambios por tramos y la
+    // estructura que dio el músico (la última parte se alarga o se recorta)
+    const bool sameSong = analysis.isValid() && std::abs (analysis.bpm - newAnalysis.bpm) < 0.01;
+    if (sameSong && newAnalysis.edits.empty())
         for (auto& e : analysis.edits)
             if (e.toBeat <= newAnalysis.numBars * (double) newAnalysis.beatsPerBar)
                 newAnalysis.edits.push_back (e);
+    if (sameSong && analysis.structureFromMusician && ! newAnalysis.structureFromMusician)
+    {
+        std::vector<Section> kept;
+        for (auto s : analysis.sections)
+            if (s.firstBar < newAnalysis.numBars)
+            {
+                s.numBars = juce::jmin (s.numBars, newAnalysis.numBars - s.firstBar);
+                kept.push_back (s);
+            }
+        if (! kept.empty())
+        {
+            kept.back().numBars = newAnalysis.numBars - kept.back().firstBar;
+            for (auto& s : kept)
+                s.energy = structure::sectionEnergy (newAnalysis, s.firstBar, s.numBars);
+            newAnalysis.sections = std::move (kept);
+            newAnalysis.structureFromMusician = true;
+        }
+    }
     analysis = std::move (newAnalysis);
     status = Status::Ready;
     statusText = i18n::tr ("%1 \xc2\xb7 %2 bars \xc2\xb7 %3 sections", analysis.fileName, analysis.numBars, (int) analysis.sections.size());

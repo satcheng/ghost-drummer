@@ -23,6 +23,10 @@ struct Controls
     // Cambio en un tramo (ver control/Position.h para las posiciones): {"done": texto} o {"error": texto}
     virtual juce::var editRange (const juce::String& action, const juce::String& from, const juce::String& to, double amount) = 0;
     virtual juce::String removeEdit (int id) = 0; // id de get_song; -1 los quita todos
+
+    // Estructura que da el músico: lista de {"start": posición, "role": tipo}. {"done"} o {"error"}
+    virtual juce::var setStructure (const juce::var& sections) = 0;
+    virtual juce::String useDetectedStructure() = 0; // vuelve a la que detectó el análisis
 };
 
 // Para usar Controls desde otro hilo: cada llamada se ejecuta en el hilo de mensajes, como si el
@@ -44,6 +48,8 @@ public:
     juce::String newVariation() override;
     juce::var editRange (const juce::String& action, const juce::String& from, const juce::String& to, double amount) override;
     juce::String removeEdit (int id) override;
+    juce::var setStructure (const juce::var& sections) override;
+    juce::String useDetectedStructure() override;
 
     static constexpr int timeoutMs = 5000;
 
