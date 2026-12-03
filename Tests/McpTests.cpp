@@ -19,6 +19,17 @@ struct Drummer : control::Controls
     juce::String setGlobal (const juce::String& n, double v) override { ++changes; lastSetting = n; lastValue = v; return {}; }
     juce::String setSection (int s, const juce::String&, double) override { ++changes; return s < 4 ? juce::String() : "There is no section"; }
     juce::String newVariation() override { ++changes; return {}; }
+    juce::String lastEdit;
+    int lastRemoved = -2;
+    juce::var editRange (const juce::String& action, const juce::String& from, const juce::String& to, double amount) override
+    {
+        ++changes;
+        lastEdit = action + "|" + from + "|" + to + "|" + juce::String (amount);
+        auto* o = new juce::DynamicObject();
+        o->setProperty (from == "999" ? "error" : "done", "ok");
+        return juce::var (o);
+    }
+    juce::String removeEdit (int id) override { ++changes; lastRemoved = id; return {}; }
 };
 
 juce::var parse (const juce::String& s)
@@ -62,7 +73,7 @@ public:
                 names.add (t["name"].toString());
                 expect (t["inputSchema"]["type"].toString() == "object");
             }
-            expectEquals (names.joinIntoString (","), juce::String ("get_song,set_style,set_setting,set_section,new_variation"));
+            expectEquals (names.joinIntoString (","), juce::String ("get_song,set_style,set_setting,set_section,new_variation,edit_range,remove_edit"));
         }
 
         beginTest ("tools/call hace el cambio y lo cuenta");
@@ -73,6 +84,19 @@ public:
             expectWithinAbsoluteError (drummer.lastValue, 0.7, 1e-9);
             expect (parse (mcp::handle (drummer, call ("get_song", "{}")))["result"]["content"][0]["text"].toString().contains ("105"));
             expect ((bool) parse (mcp::handle (drummer, call ("set_style", R"({"style":"Polka"})")))["result"]["isError"], "el error del plugin llega al agente");
+        }
+
+        beginTest ("edit_range y remove_edit");
+        {
+            expect (! (bool) parse (mcp::handle (drummer, call ("edit_range", R"({"action":"stop","from":"1:32","to":"45"})")))["result"]["isError"]);
+            expectEquals (drummer.lastEdit, juce::String ("stop|1:32|45|0"));
+            expect (! (bool) parse (mcp::handle (drummer, call ("edit_range", R"({"action":"softer","from":"44.3","amount":0.3})")))["result"]["isError"]);
+            expectEquals (drummer.lastEdit, juce::String ("softer|44.3||0.3"));
+            expect ((bool) parse (mcp::handle (drummer, call ("edit_range", R"({"action":"stop","from":"999"})")))["result"]["isError"], "el error del plugin llega");
+            expect (! (bool) parse (mcp::handle (drummer, call ("remove_edit", R"({"id":2})")))["result"]["isError"]);
+            expectEquals (drummer.lastRemoved, 2);
+            expect (! (bool) parse (mcp::handle (drummer, call ("remove_edit", R"({"all":true})")))["result"]["isError"]);
+            expectEquals (drummer.lastRemoved, -1);
         }
 
         beginTest ("Argumentos raros: error para el agente y no se toca nada");
@@ -86,6 +110,14 @@ public:
                               call ("set_section", R"({"section":"1","setting":"fill","value":1})"),
                               call ("set_style", R"({"style":["Rock"]})"),
                               call ("set_style", R"("Rock")"),
+                              call ("edit_range", R"({"action":"stop"})"),
+                              call ("edit_range", R"({"action":"stop","from":44})"),
+                              call ("edit_range", R"({"action":"stop","from":"44","to":45})"),
+                              call ("edit_range", R"({"action":"louder","from":"44","amount":"lots"})"),
+                              call ("remove_edit", "{}"),
+                              call ("remove_edit", R"({"id":1,"all":true})"),
+                              call ("remove_edit", R"({"id":-1})"),
+                              call ("remove_edit", R"({"all":"yes"})"),
                               call ("rm_rf", "{}") })
                 expect ((bool) parse (mcp::handle (drummer, bad))["result"]["isError"], bad);
             expectEquals (drummer.changes.load(), before);

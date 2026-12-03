@@ -1,0 +1,155 @@
+#include "control/Position.h"
+#include "generator/Generator.h"
+#include "core/Kit.h"
+
+namespace
+{
+groove::Library loadLibrary()
+{
+    groove::Library lib;
+    juce::FileInputStream in (juce::File (DG_RESOURCES_DIR).getChildFile ("grooves.bin"));
+    lib.read (in);
+    return lib;
+}
+
+// 16 compases a 120 BPM (un compás = 2 s): estrofa y estribillo
+SongAnalysis song()
+{
+    SongAnalysis a;
+    a.bpm = 120.0;
+    a.numBars = 16;
+    a.stepAccent.assign (16 * 16, 0.1f);
+    a.stepLow.assign (16 * 16, 0.05f);
+    a.barEnergy.assign (16, 0.6f);
+    a.barLevelDb.assign (16, -20.0f);
+    a.barFeatures.assign (16, {});
+    a.wave.assign (16 * wavePointsPerBar, 0.5f);
+    a.sections = { { 0, 8, 0, SectionRole::Verse, 0.5f, true, false, 0.0f }, { 8, 8, 1, SectionRole::Chorus, 0.8f, false, true, 0.0f } };
+    return a;
+}
+
+int countIn (const Performance& p, double from, double to, std::function<bool (int)> piece = {})
+{
+    return (int) std::count_if (p.hits.begin(), p.hits.end(), [&] (auto& h)
+                                { return h.beat >= from && h.beat < to && (! piece || piece (h.piece)); });
+}
+} // namespace
+
+class EditTests : public juce::UnitTest
+{
+public:
+    EditTests() : juce::UnitTest ("Cambios por tramos", "deGuevara") {}
+
+    void runTest() override
+    {
+        beginTest ("Posiciones en compases, como Ableton");
+        {
+            auto at = [] (const char* t) { return position::parse (t, 120.0, 4); };
+            expectEquals (at ("1")->beat, 0.0);
+            expect (at ("44")->wholeBar);
+            expectEquals (at ("44")->beat, 172.0);
+            expectEquals (at ("44.3")->beat, 174.0);
+            expectEquals (at ("44.3.2")->beat, 174.25);
+            expect (! at ("44.3")->wholeBar);
+            for (auto bad : { "", "0", "44.5", "44.3.5", "44..3", "-3", "4a", "1.2.3.4", "abc", ":", "1:", "1:60", "1:2:3", "s", "1.5.s" })
+                expect (! at (bad).has_value(), bad);
+        }
+
+        beginTest ("Posiciones en tiempo desde el inicio");
+        {
+            auto at = [] (const char* t) { return position::parse (t, 120.0, 4); };
+            expectEquals (at ("1:32")->beat, 184.0);   // 92 s a 2 negras por segundo
+            expectEquals (at ("1:32.5")->beat, 185.0);
+            expectEquals (at ("92s")->beat, 184.0);
+            expectEquals (at ("0:00")->beat, 0.0);
+            expect (! at ("1:32")->wholeBar);
+            expectEquals (position::bars (174.25, 4), juce::String ("44.3.2"));
+            expectEquals (position::time (185.0, 120.0), juce::String ("1:32.5"));
+        }
+
+        const auto lib = loadLibrary();
+        generator::Params p;
+        auto a = song();
+        const auto plain = generator::generate (a, lib, p);
+        // Compás 5 de la canción = negras 16-20
+        expectGreaterThan (countIn (plain, 16.0, 20.0), 4);
+
+        beginTest ("silence y stop: nada en el tramo; stop marca el golpe");
+        {
+            auto b = a;
+            b.edits = { { 16.0, 20.0, EditAction::Silence, 0.0f } };
+            const auto silent = generator::generate (b, lib, p);
+            expectEquals (countIn (silent, 15.9, 19.85), 0);
+            expectEquals (countIn (silent, 8.0, 12.0), countIn (plain, 8.0, 12.0), "fuera del tramo no cambia");
+
+            b.edits = { { 16.0, 20.0, EditAction::Stop, 0.0f } };
+            const auto stop = generator::generate (b, lib, p);
+            expectEquals (countIn (stop, 15.9, 16.1, [] (int x) { return x == kit::Crash; }), 1);
+            expectEquals (countIn (stop, 16.1, 19.85), 0);
+        }
+
+        beginTest ("kick_only, cymbals_only y no_snare dejan solo lo suyo");
+        {
+            auto b = a;
+            b.edits = { { 16.0, 20.0, EditAction::KickOnly, 0.0f } };
+            const auto k = generator::generate (b, lib, p);
+            expectGreaterThan (countIn (k, 15.9, 19.85, [] (int x) { return x == kit::Kick; }), 0);
+            expectEquals (countIn (k, 15.9, 19.85, [] (int x) { return x != kit::Kick; }), 0);
+
+            b.edits = { { 16.0, 20.0, EditAction::CymbalsOnly, 0.0f } };
+            expectEquals (countIn (generator::generate (b, lib, p), 15.9, 19.85, [] (int x) { return ! kit::isTimeKeeper (x); }), 0);
+
+            b.edits = { { 16.0, 20.0, EditAction::NoSnare, 0.0f } };
+            expectEquals (countIn (generator::generate (b, lib, p), 15.9, 19.85, [] (int x) { return x == kit::Snare || x == kit::SideStick; }), 0);
+        }
+
+        beginTest ("crash y fill donde se piden");
+        {
+            auto b = a;
+            b.edits = { { 22.0, 22.0, EditAction::Crash, 0.0f } };
+            expectEquals (countIn (generator::generate (b, lib, p), 21.95, 22.05, [] (int x) { return x == kit::Crash; }), 1);
+
+            b.edits = { { 18.0, 20.0, EditAction::Fill, 0.0f } };
+            const auto fill = generator::generate (b, lib, p);
+            expectGreaterThan (countIn (fill, 18.0, 20.0, [] (int x) { return x == kit::Snare || x == kit::TomHigh || x == kit::TomMid || x == kit::TomFloor; }), 3);
+            expectEquals (countIn (fill, 18.0, 19.9, [] (int x) { return kit::isTimeKeeper (x); }), 0, "el fill sustituye al groove");
+        }
+
+        beginTest ("louder y softer cambian el volumen del tramo");
+        {
+            auto vel = [] (const Performance& perf)
+            {
+                double s = 0.0;
+                int n = 0;
+                for (auto& h : perf.hits)
+                    if (h.beat >= 16.2 && h.beat < 19.8) { s += h.velocity; ++n; }
+                return s / juce::jmax (1, n);
+            };
+            auto b = a;
+            b.edits = { { 16.0, 20.0, EditAction::Dynamics, -0.4f } };
+            expectLessThan (vel (generator::generate (b, lib, p)), vel (plain) * 0.8);
+        }
+
+        beginTest ("Se guardan con el proyecto y se valida lo que se lee");
+        {
+            auto b = a;
+            b.edits = { { 16.0, 20.0, EditAction::Stop, 0.0f }, { 30.0, 34.0, EditAction::Dynamics, 0.3f } };
+            juce::MemoryOutputStream out;
+            b.write (out);
+            SongAnalysis back;
+            juce::MemoryInputStream in (out.getData(), out.getDataSize(), false);
+            expect (back.read (in));
+            expectEquals ((int) back.edits.size(), 2);
+            expect (back.edits[1].action == EditAction::Dynamics);
+            expectWithinAbsoluteError (back.edits[1].amount, 0.3f, 1e-6f);
+
+            b.edits = { { 16.0, 999.0, EditAction::Stop, 0.0f } }; // fuera de la canción
+            juce::MemoryOutputStream bad;
+            b.write (bad);
+            juce::MemoryInputStream badIn (bad.getData(), bad.getDataSize(), false);
+            expect (! back.read (badIn));
+        }
+    }
+};
+
+static EditTests editTests;

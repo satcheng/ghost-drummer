@@ -2,6 +2,7 @@
 #include "Theme.h"
 #include "core/Kit.h"
 #include "i18n/Strings.h"
+#include "EditLabel.h"
 
 namespace
 {
@@ -46,6 +47,42 @@ void SongView::repaintPlayheadAt (std::optional<float> x)
 {
     if (x)
         repaint (juce::roundToInt (*x) - 3, 0, 6, getHeight());
+}
+
+void SongView::flash (double fromBar, double toBar)
+{
+    if (fromBar < 0.0 || analysis == nullptr || ! analysis->isValid())
+        return;
+    repaint (flashArea().getSmallestIntegerContainer().expanded (4));
+    flashFrom = fromBar;
+    flashTo = juce::jmax (toBar, fromBar + 0.1);
+    flashStart = juce::Time::getMillisecondCounter();
+    startTimerHz (30);
+}
+
+float SongView::flashAlpha() const
+{
+    const auto elapsed = juce::Time::getMillisecondCounter() - flashStart;
+    if (flashStart == 0 || elapsed >= flashMs)
+        return 0.0f;
+    const float t = (float) elapsed / (float) flashMs;
+    return 1.0f - t * t; // se apaga despacio al principio y rápido al final
+}
+
+juce::Rectangle<float> SongView::flashArea() const
+{
+    const float x0 = xForBar (flashFrom), x1 = juce::jmax (xForBar (flashTo), x0 + 4.0f);
+    return { x0 - 3.0f, rowArea (0).getY(), x1 - x0 + 6.0f, rowArea (6).getBottom() - rowArea (0).getY() };
+}
+
+void SongView::timerCallback()
+{
+    repaint (flashArea().getSmallestIntegerContainer().expanded (4));
+    if (flashAlpha() <= 0.0f)
+    {
+        flashStart = 0;
+        stopTimer();
+    }
 }
 
 void SongView::setEmptyMessage (const juce::String& m)
@@ -137,6 +174,16 @@ void SongView::paint (juce::Graphics& g)
     }
     g.drawImageTransformed (cache, juce::AffineTransform::scale (1.0f / scale));
 
+    // Lo que acaba de cambiar el agente
+    if (const float alpha = flashAlpha(); alpha > 0.0f && analysis != nullptr && analysis->isValid())
+    {
+        const auto r = flashArea();
+        g.setColour (theme::accent.withAlpha (0.18f * alpha));
+        g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (theme::accent.withAlpha (alpha));
+        g.drawRoundedRectangle (r.reduced (1.0f), 6.0f, 2.0f);
+    }
+
     // Cursor de reproducción sobre la onda y los carriles
     if (const auto x = playheadX())
     {
@@ -174,6 +221,35 @@ void SongView::paintStatic (juce::Graphics& g)
     paintEnergy (g, rowArea (2));
     for (int row = 3; row < 7; ++row)
         paintHits (g, rowArea (row), row);
+    paintEdits (g);
+}
+
+// Cambios por tramos: una franja sobre los carriles de la batería, con su nombre si cabe
+void SongView::paintEdits (juce::Graphics& g)
+{
+    const float top = rowArea (3).getY() - 3.0f, bottom = rowArea (6).getBottom() + 3.0f;
+    const int bpb = analysis->beatsPerBar;
+    for (auto& e : analysis->edits)
+    {
+        const float x0 = xForBar (e.fromBeat / bpb);
+        const float x1 = juce::jmax (xForBar (e.toBeat / bpb), x0 + 3.0f);
+        const juce::Rectangle<float> r (x0, top, x1 - x0, bottom - top);
+        g.setColour (theme::accent.withAlpha (0.10f));
+        g.fillRect (r);
+        g.setColour (theme::accent.withAlpha (0.7f));
+        g.fillRect (r.withWidth (1.5f));
+        const auto label = editLabel (e);
+        g.setFont (theme::strong (9.5f));
+        const float w = (float) juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), label) + 10.0f;
+        if (r.getWidth() >= w + 4.0f)
+        {
+            const auto tag = juce::Rectangle<float> (x0 + 4.0f, rowArea (3).getCentreY() - 7.0f, w, 14.0f);
+            g.setColour (theme::accent);
+            g.fillRoundedRectangle (tag, 3.0f);
+            g.setColour (theme::onAccent);
+            g.drawText (label, tag, juce::Justification::centred, false);
+        }
+    }
 }
 
 void SongView::paintSections (juce::Graphics& g, juce::Rectangle<float> area)

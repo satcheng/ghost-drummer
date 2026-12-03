@@ -1,4 +1,7 @@
 #include "PluginProcessor.h"
+#include "control/Position.h"
+#include "i18n/Strings.h"
+#include "ui/EditLabel.h"
 #include <cmath>
 #include <map>
 
@@ -12,6 +15,9 @@ juce::var DrummerProcessor::describeSong()
     song->setProperty ("bars", analysis.numBars);
     song->setProperty ("take", analysis.fileName);
     song->setProperty ("take_offset_ms", analysis.timingOffsetMs);
+    const double origin = currentParams().firstBar * (double) analysis.beatsPerBar; // compás 1 de la toma en Ableton
+    if (analysis.isValid())
+        song->setProperty ("song_end", position::time (origin + analysis.numBars * analysis.beatsPerBar, analysis.bpm));
 
     const auto p = currentParams();
     auto* globals = new juce::DynamicObject();
@@ -31,7 +37,10 @@ juce::var DrummerProcessor::describeSong()
         const auto& s = analysis.sections[i];
         auto* o = new juce::DynamicObject();
         o->setProperty ("index", (int) i);
-        o->setProperty ("bars", juce::String (s.firstBar + 1) + "-" + juce::String (s.firstBar + s.numBars));
+        const int first = currentParams().firstBar + s.firstBar;
+        o->setProperty ("bars", juce::String (first + 1) + "-" + juce::String (first + s.numBars));
+        o->setProperty ("time", position::time (first * (double) analysis.beatsPerBar, analysis.bpm) + "-"
+                                    + position::time ((first + s.numBars) * (double) analysis.beatsPerBar, analysis.bpm));
         o->setProperty ("role", roleName (s.role));
         o->setProperty ("letter", analysis.letterFor (s));
         o->setProperty ("energy_percent", juce::roundToInt (s.energy * 100.0f));
@@ -41,6 +50,22 @@ juce::var DrummerProcessor::describeSong()
         sections.add (juce::var (o));
     }
     song->setProperty ("sections", sections);
+
+    juce::Array<juce::var> edits;
+    for (size_t i = 0; i < analysis.edits.size(); ++i)
+    {
+        const auto& e = analysis.edits[i];
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("id", (int) i);
+        o->setProperty ("action", e.action == EditAction::Dynamics ? juce::String (e.amount >= 0.0f ? "louder" : "softer") : editActionName (e.action));
+        o->setProperty ("from", position::bars (origin + e.fromBeat, analysis.beatsPerBar) + " (" + position::time (origin + e.fromBeat, analysis.bpm) + ")");
+        if (e.toBeat > e.fromBeat)
+            o->setProperty ("to", position::bars (origin + e.toBeat, analysis.beatsPerBar) + " (" + position::time (origin + e.toBeat, analysis.bpm) + ")");
+        if (e.action == EditAction::Dynamics)
+            o->setProperty ("amount", std::abs (e.amount));
+        edits.add (juce::var (o));
+    }
+    song->setProperty ("edits", edits);
     if (analysis.sections.empty())
         song->setProperty ("notice", "No song yet: the musician has to pick the take's track in the plugin's Sidechain and play the song in Ableton from bar 1. It is analysed when playback stops.");
     return juce::var (song);
@@ -53,6 +78,7 @@ juce::String DrummerProcessor::setStyle (const juce::String& style)
         {
             auto* p = params.getParameter (paramid::style);
             p->setValueNotifyingHost (p->convertTo0to1 ((float) i));
+            noteAgent (i18n::tr ("Style: %1", groove::styleNames[(size_t) i]));
             return {};
         }
     return "Unknown style: " + style;
@@ -71,6 +97,11 @@ juce::String DrummerProcessor::setGlobal (const juce::String& name, double value
     auto* p = dynamic_cast<juce::RangedAudioParameter*> (params.getParameter (it->second));
     const auto range = p->getNormalisableRange();
     p->setValueNotifyingHost (p->convertTo0to1 (juce::jlimit (range.start, range.end, (float) value)));
+    static const std::map<juce::String, juce::String> labels {
+        { "intensity", i18n::tr ("Intensity") }, { "complexity", i18n::tr ("Complexity") }, { "feel", i18n::tr ("Feel") },
+        { "humanize", i18n::tr ("Humanize") }, { "follow", i18n::tr ("Follow accents") }, { "room", i18n::tr ("Room") },
+        { "volume", i18n::tr ("Volume") } };
+    noteAgent (labels.at (name) + ": " + p->getCurrentValueAsText());
     return {};
 }
 
@@ -80,14 +111,26 @@ juce::String DrummerProcessor::setSection (int section, const juce::String& sett
         return "There is no section " + juce::String (section) + " (there are " + juce::String ((int) analysis.sections.size()) + ")";
     if (! std::isfinite (value))
         return "value must be a number";
+    const auto& s = analysis.sections[(size_t) section];
+    juce::String note;
     if (setting == "fill")
+    {
         setSectionFill (section, value > 0.5);
+        note = value > 0.5 ? i18n::tr ("Fill at the end of %1", sectionName (section)) : i18n::tr ("No fill at the end of %1", sectionName (section));
+    }
     else if (setting == "crash")
+    {
         setSectionCrash (section, value > 0.5);
+        note = value > 0.5 ? i18n::tr ("Crash entering %1", sectionName (section)) : i18n::tr ("No crash entering %1", sectionName (section));
+    }
     else if (setting == "intensity")
+    {
         setSectionIntensity (section, (float) value);
+        note = i18n::tr ("Intensity %1 in %2", juce::String (s.intensityOffset >= 0.0f ? "+" : "") + juce::String (s.intensityOffset, 2), sectionName (section));
+    }
     else
         return "Unknown section setting: " + setting;
+    noteAgent (note, s.firstBar, s.firstBar + s.numBars);
     return {};
 }
 
@@ -96,5 +139,112 @@ juce::String DrummerProcessor::newVariation()
     if (! analysis.isValid())
         return "There is no song yet";
     regenerate (true);
+    noteAgent (i18n::tr ("New variation"));
     return {};
+}
+
+juce::var DrummerProcessor::editRange (const juce::String& actionName, const juce::String& fromText, const juce::String& toText, double amount)
+{
+    auto result = [] (const char* key, const juce::String& text)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty (key, text);
+        return juce::var (o);
+    };
+    if (! analysis.isValid())
+        return result ("error", "There is no song yet");
+    if ((int) analysis.edits.size() >= SongAnalysis::maxEdits)
+        return result ("error", "Too many edits: remove some first");
+
+    static const std::map<juce::String, EditAction> actions {
+        { "stop", EditAction::Stop }, { "silence", EditAction::Silence }, { "kick_only", EditAction::KickOnly },
+        { "cymbals_only", EditAction::CymbalsOnly }, { "no_snare", EditAction::NoSnare }, { "crash", EditAction::Crash },
+        { "fill", EditAction::Fill }, { "louder", EditAction::Dynamics }, { "softer", EditAction::Dynamics } };
+    const auto it = actions.find (actionName);
+    if (it == actions.end())
+        return result ("error", "Unknown action: " + actionName);
+
+    const int bpb = analysis.beatsPerBar;
+    const auto from = position::parse (fromText, analysis.bpm, bpb);
+    if (! from)
+        return result ("error", "Can't read the position '" + fromText + "': use bars like 44, 44.3 or 44.3.2, or time like 1:32, 1:32.5 or 92s");
+
+    Edit e;
+    e.action = it->second;
+    const double origin = currentParams().firstBar * (double) bpb;
+    e.fromBeat = from->beat - origin;
+    if (e.action == EditAction::Crash)
+        e.toBeat = e.fromBeat;
+    else if (toText.trim().isEmpty())
+        e.toBeat = (std::floor (e.fromBeat / bpb + 1e-9) + 1.0) * bpb; // hasta el final de ese compás
+    else
+    {
+        const auto to = position::parse (toText, analysis.bpm, bpb);
+        if (! to)
+            return result ("error", "Can't read the position '" + toText + "'");
+        // Como el final de un loop en Ableton: «46» acaba donde empieza el compás 46
+        e.toBeat = to->beat - origin;
+    }
+    // Las posiciones en tiempo se ajustan a la semicorchea más cercana
+    e.fromBeat = std::round (e.fromBeat * 4.0) / 4.0;
+    e.toBeat = std::round (e.toBeat * 4.0) / 4.0;
+
+    const double songBeats = analysis.numBars * (double) bpb;
+    if (e.fromBeat < 0.0 || e.fromBeat >= songBeats)
+        return result ("error", "That position is outside the song: it goes from " + position::bars (origin, bpb) + " (" + position::time (origin, analysis.bpm)
+                                    + ") to " + position::bars (origin + songBeats, bpb) + " (" + position::time (origin + songBeats, analysis.bpm) + ")");
+    e.toBeat = juce::jmin (e.toBeat, songBeats);
+    if (e.action != EditAction::Crash && e.toBeat <= e.fromBeat)
+        return result ("error", "The end has to come after the start");
+    if (e.action == EditAction::Dynamics)
+    {
+        const double size = std::isfinite (amount) && amount > 0.0 ? juce::jlimit (0.05, 0.5, amount) : 0.25;
+        e.amount = (float) (actionName == "softer" ? -size : size);
+    }
+
+    analysis.edits.push_back (e);
+    regenerate (false);
+
+    const auto where = e.action == EditAction::Crash
+        ? position::bars (origin + e.fromBeat, bpb) + " (" + position::time (origin + e.fromBeat, analysis.bpm) + ")"
+        : position::bars (origin + e.fromBeat, bpb) + " - " + position::bars (origin + e.toBeat, bpb) + " (" + position::time (origin + e.fromBeat, analysis.bpm)
+              + " - " + position::time (origin + e.toBeat, analysis.bpm) + ")";
+    const auto uiWhere = e.action == EditAction::Crash ? position::time (origin + e.fromBeat, analysis.bpm)
+                                                       : position::time (origin + e.fromBeat, analysis.bpm) + " - " + position::time (origin + e.toBeat, analysis.bpm);
+    noteAgent (i18n::tr ("%1 \xc2\xb7 %2", editLabel (e), uiWhere), e.fromBeat / bpb, juce::jmax (e.toBeat, e.fromBeat + 0.25) / bpb);
+    return result ("done", "Edit " + juce::String ((int) analysis.edits.size() - 1) + ": " + actionName + " at " + where);
+}
+
+juce::String DrummerProcessor::removeEdit (int id)
+{
+    if (id == -1)
+    {
+        analysis.edits.clear();
+        regenerate (false);
+        noteAgent (i18n::tr ("All edits removed"));
+        return {};
+    }
+    if (! juce::isPositiveAndBelow (id, (int) analysis.edits.size()))
+        return "There is no edit " + juce::String (id) + " (there are " + juce::String ((int) analysis.edits.size()) + ")";
+    const auto e = analysis.edits[(size_t) id];
+    analysis.edits.erase (analysis.edits.begin() + id);
+    regenerate (false);
+    noteAgent (i18n::tr ("Edit removed"), e.fromBeat / analysis.beatsPerBar, juce::jmax (e.toBeat, e.fromBeat + 0.25) / analysis.beatsPerBar);
+    return {};
+}
+
+void DrummerProcessor::noteAgent (const juce::String& text, double fromBar, double toBar)
+{
+    agentNote.text = text;
+    agentNote.fromBar = fromBar;
+    agentNote.toBar = toBar;
+    ++agentNote.serial;
+    sendChangeMessage();
+}
+
+juce::String DrummerProcessor::sectionName (int section) const
+{
+    const auto& s = analysis.sections[(size_t) section];
+    const int first = currentParams().firstBar + s.firstBar;
+    return i18n::tr ("bars %1-%2", first + 1, first + s.numBars);
 }

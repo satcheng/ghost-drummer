@@ -24,7 +24,9 @@ claude mcp add ghost-drummer -- "$HOME/Library/Application Support/Ghost Drummer
 
 or in any MCP client's config as a stdio server with that command. Then ask things like *"calmer in the bridge"*, *"no fill before the last chorus"* or *"try it funkier"*.
 
-Tools: `get_song`, `set_style`, `set_setting` (intensity, complexity, feel, humanize, follow, room, volume), `set_section` (fill, crash and intensity per section) and `new_variation`. The plugin's **Agent** panel shows when an agent is connected.
+Tools: `get_song`, `set_style`, `set_setting` (intensity, complexity, feel, humanize, follow, room, volume), `set_section` (fill, crash and intensity per section), `new_variation`, and `edit_range` / `remove_edit` for a specific moment: *"stop dead at 1:32 until 1:35"*, *"only kick in bar 12"*, *"a fill into 44"*, *"softer from 2:10 to 2:30"*. Positions can be bars as Ableton shows them (`44`, `44.3`, `44.3.2`) or time (`1:32`, `92s`).
+
+The plugin's **Agent** panel shows when an agent is connected and what it changed last, and the song view highlights it and marks every edit.
 
 How it connects: each plugin instance listens on a Unix socket in `~/Library/Application Support/Ghost Drummer/mcp/` (folder `0700`, socket `0600`, and only processes of the same user are served). `ghost-drummer-mcp` connects as soon as the agent starts it and talks to the most recently opened instance. If none is open, its tools say so, and it keeps looking every second, so the panel shows the agent as soon as you open Ableton. Everything coming from the agent is validated before it touches the plugin, and lines over 1 MB close the connection.
 

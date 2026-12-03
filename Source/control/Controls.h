@@ -19,6 +19,10 @@ struct Controls
     virtual juce::String setGlobal (const juce::String& name, double value) = 0;
     virtual juce::String setSection (int section, const juce::String& setting, double value) = 0;
     virtual juce::String newVariation() = 0; // mismos ajustes, otros grooves y fills
+
+    // Cambio en un tramo (ver control/Position.h para las posiciones): {"done": texto} o {"error": texto}
+    virtual juce::var editRange (const juce::String& action, const juce::String& from, const juce::String& to, double amount) = 0;
+    virtual juce::String removeEdit (int id) = 0; // id de get_song; -1 los quita todos
 };
 
 // Para usar Controls desde otro hilo: cada llamada se ejecuta en el hilo de mensajes, como si el
@@ -38,10 +42,13 @@ public:
     juce::String setGlobal (const juce::String& name, double value) override;
     juce::String setSection (int section, const juce::String& setting, double value) override;
     juce::String newVariation() override;
+    juce::var editRange (const juce::String& action, const juce::String& from, const juce::String& to, double amount) override;
+    juce::String removeEdit (int id) override;
 
     static constexpr int timeoutMs = 5000;
 
 private:
+    juce::var callForObject (std::function<juce::var (Controls&)> fn);
     juce::String call (std::function<juce::String (Controls&)> fn);
 
     std::mutex mutex;

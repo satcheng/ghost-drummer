@@ -80,6 +80,7 @@ void DrummerEditor::DragMidiButton::mouseUp (const juce::MouseEvent&)
 DrummerEditor::DrummerEditor (DrummerProcessor& p)
     : AudioProcessorEditor (p), proc (p)
 {
+    agentNoteShown = proc.getAgentNote().serial; // al abrir la ventana no se destaca lo de antes
     setLookAndFeel (&lnf);
 
     addAndMakeVisible (dragButton);
@@ -195,6 +196,15 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.setColour (connected ? theme::text : theme::muted);
     g.drawText (connected ? i18n::tr ("Agent connected") : ready ? i18n::tr ("No agent connected") : i18n::tr ("MCP unavailable"),
                 agent.removeFromLeft (200), juce::Justification::centredLeft);
+    const auto& note = proc.getAgentNote();
+    if (note.text.isNotEmpty())
+    {
+        // Lo último que ha cambiado el agente
+        g.setColour (theme::accent);
+        g.setFont (theme::strong (13.0f));
+        g.drawText (i18n::tr ("Last change: %1", note.text), agent, juce::Justification::centredRight, true);
+        return;
+    }
     g.setColour (theme::muted);
     g.drawText (connected ? i18n::tr ("Style, intensity, fills and everything else are changed from the conversation.")
                           : i18n::tr ("Connect it with the MCP server: ghost-drummer-mcp"),
@@ -280,6 +290,13 @@ void DrummerEditor::timerCallback()
     if (proc.host.playing.load())
         beat = proc.host.ppq.load();
     songView.setPlayheadBeat (beat);
+
+    if (const auto& note = proc.getAgentNote(); note.serial != agentNoteShown)
+    {
+        agentNoteShown = note.serial;
+        songView.flash (note.fromBar, note.toBar);
+        repaint (agentPanel);
+    }
 
     if (const bool connected = proc.isAgentConnected(); connected != agentWasConnected)
     {

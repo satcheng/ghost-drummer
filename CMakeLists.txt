@@ -97,7 +97,8 @@ target_sources(Tests PRIVATE
     Tests/ControlTests.cpp
     Tests/I18nTests.cpp
     Tests/RecorderTests.cpp
-    Tests/McpTests.cpp)
+    Tests/McpTests.cpp
+    Tests/EditTests.cpp)
 target_include_directories(Tests PRIVATE Source Tests)
 target_compile_definitions(Tests PRIVATE
     JUCE_WEB_BROWSER=0

@@ -372,6 +372,11 @@ void DrummerProcessor::analyseListened()
 
 void DrummerProcessor::setAnalysis (SongAnalysis newAnalysis)
 {
+    // Al volver a analizar la misma canción (más compases), los cambios por tramos se mantienen
+    if (newAnalysis.edits.empty() && analysis.isValid() && std::abs (analysis.bpm - newAnalysis.bpm) < 0.01)
+        for (auto& e : analysis.edits)
+            if (e.toBeat <= newAnalysis.numBars * (double) newAnalysis.beatsPerBar)
+                newAnalysis.edits.push_back (e);
     analysis = std::move (newAnalysis);
     status = Status::Ready;
     statusText = i18n::tr ("%1 \xc2\xb7 %2 bars \xc2\xb7 %3 sections", analysis.fileName, analysis.numBars, (int) analysis.sections.size());
