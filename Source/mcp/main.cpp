@@ -8,6 +8,7 @@
 #include "LocalSocket.h"
 #include <iostream>
 #include <dirent.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -61,42 +62,77 @@ int connectToPlugin()
 }
 } // namespace
 
+// Pasa un mensaje del agente al plugin y devuelve su respuesta; sin plugin, responde el propio relé
+static juce::String relay (int& plugin, std::string& pending, const juce::String& line, control::Controls& offline)
+{
+    juce::var message;
+    const bool expectsReply = juce::JSON::parse (line, message).wasOk() && message.isObject() && message.hasProperty ("id");
+
+    if (plugin < 0)
+        plugin = connectToPlugin();
+
+    if (plugin >= 0 && mcp::writeLine (plugin, line))
+    {
+        // 15 s: el plugin espera como mucho 5 s al hilo de mensajes de Ableton
+        juce::String response;
+        if (! expectsReply || mcp::readLine (plugin, pending, response, 15000))
+            return response;
+    }
+    if (plugin >= 0)
+    {
+        ::close (plugin);
+        plugin = -1;
+        pending.clear();
+    }
+    return mcp::handle (offline, line);
+}
+
 int main()
 {
     Offline offline;
-    int plugin = -1;
-    std::string pending;
-    std::string input;
-    while (std::getline (std::cin, input))
+    int plugin = connectToPlugin(); // conectado desde el principio: el panel del plugin lo muestra
+    std::string pending, input;
+
+    for (;;)
     {
-        const auto line = juce::String::fromUTF8 (input.c_str()).trim();
-        if (line.isEmpty())
-            continue;
+        // Mientras el agente no pide nada: cada segundo busca el plugin si no está conectado, y
+        // nota si se cierra (el plugin solo escribe para responder, así que cualquier lectura aquí es el cierre)
+        pollfd fds[2] = { { STDIN_FILENO, POLLIN, 0 }, { plugin, POLLIN, 0 } };
+        const int ready = ::poll (fds, plugin >= 0 ? 2 : 1, 1000);
+        if (ready < 0 && errno != EINTR)
+            break;
 
-        juce::var message;
-        const bool expectsReply = juce::JSON::parse (line, message).wasOk() && message.isObject() && message.hasProperty ("id");
-
-        if (plugin < 0)
+        if (plugin >= 0 && (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0)
+        {
+            ::close (plugin);
+            plugin = -1;
+            pending.clear();
+        }
+        if (plugin < 0 && (fds[0].revents & POLLIN) == 0)
             plugin = connectToPlugin();
 
-        juce::String response;
-        bool answered = false;
-        if (plugin >= 0 && mcp::writeLine (plugin, line))
-        {
-            // 15 s: el plugin espera como mucho 5 s al hilo de mensajes de Ableton
-            answered = ! expectsReply || mcp::readLine (plugin, pending, response, 15000);
-            if (! answered)
-            {
-                ::close (plugin);
-                plugin = -1;
-                pending.clear();
-            }
-        }
-        if (! answered)
-            response = mcp::handle (offline, line);
+        if ((fds[0].revents & (POLLIN | POLLHUP)) == 0)
+            continue;
+        char chunk[4096];
+        const auto n = ::read (STDIN_FILENO, chunk, sizeof (chunk));
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            break; // el agente ha cerrado
+        input.append (chunk, (size_t) n);
 
-        if (response.isNotEmpty())
-            std::cout << response << std::endl;
+        for (auto nl = input.find ('\n'); nl != std::string::npos; nl = input.find ('\n'))
+        {
+            const auto line = juce::String::fromUTF8 (input.data(), (int) nl).trim();
+            input.erase (0, nl + 1);
+            if (line.isEmpty())
+                continue;
+            const auto response = relay (plugin, pending, line, offline);
+            if (response.isNotEmpty())
+                std::cout << response << std::endl;
+        }
+        if (input.size() > mcp::maxLineBytes)
+            input.clear();
     }
     if (plugin >= 0)
         ::close (plugin);
