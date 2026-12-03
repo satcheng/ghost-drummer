@@ -2,6 +2,7 @@
 #include "control/Position.h"
 #include "i18n/Strings.h"
 #include "ui/EditLabel.h"
+#include "analysis/Structure.h"
 #include <cmath>
 #include <map>
 
@@ -50,6 +51,7 @@ juce::var DrummerProcessor::describeSong()
         sections.add (juce::var (o));
     }
     song->setProperty ("sections", sections);
+    song->setProperty ("structure", analysis.structureFromMusician ? "set by the musician" : "detected automatically (a first guess: ask the musician if it sounds wrong)");
 
     juce::Array<juce::var> edits;
     for (size_t i = 0; i < analysis.edits.size(); ++i)
@@ -230,6 +232,132 @@ juce::String DrummerProcessor::removeEdit (int id)
     analysis.edits.erase (analysis.edits.begin() + id);
     regenerate (false);
     noteAgent (i18n::tr ("Edit removed"), e.fromBeat / analysis.beatsPerBar, juce::jmax (e.toBeat, e.fromBeat + 0.25) / analysis.beatsPerBar);
+    return {};
+}
+
+namespace
+{
+const std::map<juce::String, SectionRole>& roleIds()
+{
+    static const std::map<juce::String, SectionRole> roles {
+        { "intro", SectionRole::Intro }, { "verse", SectionRole::Verse }, { "pre_chorus", SectionRole::PreChorus },
+        { "chorus", SectionRole::Chorus }, { "bridge", SectionRole::Bridge }, { "solo", SectionRole::Other },
+        { "outro", SectionRole::Outro }, { "break", SectionRole::Break } };
+    return roles;
+}
+
+juce::var outcome (const char* key, const juce::String& text)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty (key, text);
+    return juce::var (o);
+}
+} // namespace
+
+juce::String DrummerProcessor::describeSections() const
+{
+    juce::StringArray parts;
+    const int bpb = analysis.beatsPerBar;
+    for (auto& s : analysis.sections)
+    {
+        const int first = currentParams().firstBar + s.firstBar;
+        parts.add (roleName (s.role) + " " + juce::String (first + 1) + "-" + juce::String (first + s.numBars) + " ("
+                   + position::time (first * (double) bpb, analysis.bpm) + ")");
+    }
+    return parts.joinIntoString (", ");
+}
+
+juce::var DrummerProcessor::setPart (const juce::String& roleText, const juce::String& fromText, const juce::String& toText)
+{
+    if (! analysis.isValid())
+        return outcome ("error", "There is no song yet");
+    const auto role = roleIds().find (roleText);
+    if (role == roleIds().end())
+        return outcome ("error", "Unknown role: " + roleText);
+    const int bpb = analysis.beatsPerBar;
+    const double origin = currentParams().firstBar * (double) bpb;
+    auto barOf = [&] (const juce::String& text, int& bar)
+    {
+        const auto at = position::parse (text, analysis.bpm, bpb);
+        if (! at)
+            return false;
+        bar = (int) std::lround ((at->beat - origin) / bpb); // las partes empiezan en un compás: el más cercano
+        return true;
+    };
+    int from = 0, to = -1;
+    if (! barOf (fromText, from))
+        return outcome ("error", "Can't read the position '" + fromText + "': use bars like 44 or time like 1:32");
+    if (toText.trim().isNotEmpty() && ! barOf (toText, to))
+        return outcome ("error", "Can't read the position '" + toText + "'");
+    if (from < 0 || from >= analysis.numBars)
+        return outcome ("error", "'" + fromText + "' is outside the song, which ends at bar " + juce::String (currentParams().firstBar + analysis.numBars + 1)
+                                     + " (" + position::time (origin + analysis.numBars * (double) bpb, analysis.bpm) + ")");
+    if (to >= 0 && to <= from)
+        return outcome ("error", "The end has to be at least a bar after the start");
+
+    structure::setPart (analysis, from, to, role->second);
+    regenerate (false);
+    for (auto& s : analysis.sections)
+        if (s.firstBar == from)
+            noteAgent (i18n::tr ("%1 in %2", i18n::tr (roleName (s.role)), sectionName ((int) (&s - analysis.sections.data()))), s.firstBar, s.firstBar + s.numBars);
+    return outcome ("done", "Structure now: " + describeSections() + ". The other parts and their settings are kept.");
+}
+
+juce::var DrummerProcessor::setStructure (const juce::var& list)
+{
+    const auto& result = outcome;
+    if (! analysis.isValid())
+        return result ("error", "There is no song yet");
+    if (! list.isArray() || list.size() < 1 || list.size() > 64)
+        return result ("error", "sections must be a list of 1 to 64 parts");
+
+    const auto& roles = roleIds();
+    const int bpb = analysis.beatsPerBar;
+    const double origin = currentParams().firstBar * (double) bpb;
+    std::vector<std::pair<int, SectionRole>> starts;
+    for (auto& item : *list.getArray())
+    {
+        if (! item.isObject() || ! item["start"].isString() || ! item["role"].isString())
+            return result ("error", "each part needs start (a position string) and role");
+        const auto role = roles.find (item["role"].toString());
+        if (role == roles.end())
+            return result ("error", "Unknown role: " + item["role"].toString());
+        const auto at = position::parse (item["start"].toString(), analysis.bpm, bpb);
+        if (! at)
+            return result ("error", "Can't read the position '" + item["start"].toString() + "': use bars like 44 or time like 1:32");
+        // Las partes empiezan en un compás: el más cercano
+        const int bar = (int) std::lround ((at->beat - origin) / bpb);
+        if (bar < 0 || bar >= analysis.numBars)
+            return result ("error", "'" + item["start"].toString() + "' is outside the song: it goes from bar " + juce::String (currentParams().firstBar + 1)
+                                        + " (0:00) to " + juce::String (currentParams().firstBar + analysis.numBars + 1) + " ("
+                                        + position::time (origin + analysis.numBars * (double) bpb, analysis.bpm) + ")");
+        if (! starts.empty() && bar <= starts.back().first)
+            return result ("error", "Parts have to be in order and at least a bar long: '" + item["start"].toString() + "' starts at bar "
+                                        + juce::String (currentParams().firstBar + bar + 1) + ", not after the previous part");
+        starts.push_back ({ bar, role->second });
+    }
+    juce::String note;
+    if (starts.front().first > 0) // lo de antes de la primera parte que se nombra es la intro
+    {
+        starts.insert (starts.begin(), { 0, SectionRole::Intro });
+        note = " The bars before the first part are an intro.";
+    }
+
+    structure::setSections (analysis, starts);
+    regenerate (false);
+    noteAgent (i18n::tr ("New structure: %1 parts", (int) analysis.sections.size()), 0.0, analysis.numBars);
+
+    return result ("done", "Structure set, in bars: " + describeSections() + "." + note
+                               + " Section settings went back to their defaults; edits are kept.");
+}
+
+juce::String DrummerProcessor::useDetectedStructure()
+{
+    if (! analysis.isValid())
+        return "There is no song yet";
+    structure::detectSections (analysis);
+    regenerate (false);
+    noteAgent (i18n::tr ("Detected structure"), 0.0, analysis.numBars);
     return {};
 }
 

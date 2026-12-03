@@ -18,6 +18,9 @@ struct Target : control::Controls
     juce::String newVariation() override { ++calls; return {}; }
     juce::var editRange (const juce::String&, const juce::String&, const juce::String&, double) override { ++calls; return {}; }
     juce::String removeEdit (int) override { ++calls; return {}; }
+    juce::var setStructure (const juce::var&) override { ++calls; return {}; }
+    juce::String useDetectedStructure() override { ++calls; return {}; }
+    juce::var setPart (const juce::String&, const juce::String&, const juce::String&) override { ++calls; return {}; }
 };
 
 // Ejecuta fn en otro hilo mientras este (el de mensajes) atiende las llamadas

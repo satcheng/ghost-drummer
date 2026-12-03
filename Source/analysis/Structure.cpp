@@ -205,6 +205,7 @@ std::vector<int> segment (const std::vector<float>& nov, const std::vector<float
 void detectSections (SongAnalysis& a)
 {
     a.sections.clear();
+    a.structureFromMusician = false;
     const int n = a.numBars;
     if (n <= 0)
         return;
@@ -343,7 +344,7 @@ void detectSections (SongAnalysis& a)
     // Letras en orden de aparición, sin contar intro ni final
     std::map<int, int> letters;
     for (auto& s : secs)
-        if (s.role != SectionRole::Intro && s.role != SectionRole::Outro && s.role != SectionRole::Break && ! letters.count (s.label))
+        if (SongAnalysis::hasLetter (s.role) && ! letters.count (s.label))
         {
             const int next = (int) letters.size();
             letters[s.label] = next;
@@ -351,17 +352,134 @@ void detectSections (SongAnalysis& a)
     for (auto& s : secs)
         s.label = letters.count (s.label) ? letters[s.label] : 25;
 
-    // Ajustes iniciales: crash al entrar si no es la primera y no baja mucho la energía;
-    // fill al final salvo en la última
+    applyDefaults (secs);
+    a.sections = std::move (secs);
+}
+
+float sectionEnergy (const SongAnalysis& a, int firstBar, int numBars)
+{
+    return mean (a.barEnergy, firstBar, firstBar + numBars);
+}
+
+// Ajustes iniciales: crash al entrar si no es la primera y no baja mucho la energía (o si entra el
+// estribillo); fill al final salvo en la última y antes de un parón
+void applyDefaults (std::vector<Section>& secs)
+{
     for (size_t i = 0; i < secs.size(); ++i)
     {
         auto& s = secs[i];
         const bool nextIsBreak = i + 1 < secs.size() && secs[i + 1].role == SectionRole::Break;
-        s.crash = i > 0 && s.energy >= secs[i - 1].energy - 0.15f && s.role != SectionRole::Outro && s.role != SectionRole::Break;
+        s.crash = i > 0 && (s.energy >= secs[i - 1].energy - 0.15f || s.role == SectionRole::Chorus)
+               && s.role != SectionRole::Outro && s.role != SectionRole::Break;
         if (i > 0 && secs[i - 1].role == SectionRole::Break && s.role != SectionRole::Outro)
             s.crash = true; // se vuelve del parón con crash
         s.fill = i + 1 < secs.size() && ! nextIsBreak;
+        s.intensityOffset = 0.0f;
     }
+}
+
+namespace
+{
+// Letras cuando el músico ha dicho qué es cada parte: estrofa, preestribillo, estribillo y puente
+// llevan una letra por tipo; el resto (partes, solos) conserva su parecido. En orden de aparición.
+void relabel (std::vector<Section>& secs)
+{
+    std::map<int, int> letters;
+    for (auto& s : secs)
+    {
+        if (! SongAnalysis::hasLetter (s.role))
+        {
+            s.label = 25;
+            continue;
+        }
+        const bool byRole = s.role == SectionRole::Verse || s.role == SectionRole::PreChorus || s.role == SectionRole::Chorus
+                         || s.role == SectionRole::Bridge;
+        const int key = byRole ? 1000 + (int) s.role : s.label;
+        if (! letters.count (key))
+        {
+            const int next = juce::jmin (24, (int) letters.size());
+            letters[key] = next;
+        }
+        s.label = letters[key];
+    }
+}
+} // namespace
+
+void setSections (SongAnalysis& a, const std::vector<std::pair<int, SectionRole>>& starts)
+{
+    std::vector<Section> secs;
+    for (size_t i = 0; i < starts.size(); ++i)
+    {
+        Section s;
+        s.firstBar = starts[i].first;
+        s.numBars = (i + 1 < starts.size() ? starts[i + 1].first : a.numBars) - s.firstBar;
+        s.role = starts[i].second;
+        s.energy = sectionEnergy (a, s.firstBar, s.numBars);
+        s.label = (int) i; // los solos distintos no se parecen entre sí
+        secs.push_back (s);
+    }
+    relabel (secs);
+    applyDefaults (secs);
     a.sections = std::move (secs);
+    a.structureFromMusician = true;
+}
+
+void setPart (SongAnalysis& a, int fromBar, int toBar, SectionRole role)
+{
+    const int n = a.numBars;
+    if (a.sections.empty() || fromBar < 0 || fromBar >= n)
+        return;
+    if (toBar < 0)
+        for (auto& s : a.sections)
+            if (fromBar >= s.firstBar && fromBar < s.firstBar + s.numBars)
+                toBar = s.firstBar + s.numBars;
+    toBar = juce::jlimit (fromBar + 1, n, toBar);
+
+    // Fronteras de siempre, más las de la parte nueva; dentro de ella no queda ninguna
+    std::vector<int> bounds { fromBar, toBar };
+    for (auto& s : a.sections)
+        if (s.firstBar < fromBar || s.firstBar >= toBar)
+            bounds.push_back (s.firstBar);
+    std::sort (bounds.begin(), bounds.end());
+    bounds.erase (std::unique (bounds.begin(), bounds.end()), bounds.end());
+    bounds.erase (std::remove_if (bounds.begin(), bounds.end(), [n] (int b) { return b >= n; }), bounds.end()); // el final no abre sección
+
+    const auto old = a.sections;
+    auto sectionAt = [&] (int bar) -> const Section&
+    {
+        for (auto& s : old)
+            if (bar >= s.firstBar && bar < s.firstBar + s.numBars)
+                return s;
+        return old.back();
+    };
+    std::vector<Section> secs;
+    std::vector<bool> untouched;
+    for (size_t i = 0; i < bounds.size(); ++i)
+    {
+        const int first = bounds[i], last = i + 1 < bounds.size() ? bounds[i + 1] : n;
+        const auto& was = sectionAt (first);
+        Section s = was;
+        s.firstBar = first;
+        s.numBars = last - first;
+        if (first == fromBar)
+            s.role = role;
+        s.energy = sectionEnergy (a, s.firstBar, s.numBars);
+        untouched.push_back (first != fromBar && was.firstBar == first && was.numBars == s.numBars);
+        secs.push_back (s);
+    }
+    relabel (secs);
+
+    // Ajustes iniciales solo para las secciones nuevas o cortadas; las demás conservan los suyos
+    auto defaults = secs;
+    applyDefaults (defaults);
+    for (size_t i = 0; i < secs.size(); ++i)
+        if (! untouched[i])
+        {
+            secs[i].fill = defaults[i].fill;
+            secs[i].crash = defaults[i].crash;
+            secs[i].intensityOffset = 0.0f;
+        }
+    a.sections = std::move (secs);
+    a.structureFromMusician = true;
 }
 } // namespace structure

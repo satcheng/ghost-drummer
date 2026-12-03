@@ -153,3 +153,116 @@ public:
 };
 
 static EditTests editTests;
+
+#include "analysis/Structure.h"
+
+class MusicianStructureTests : public juce::UnitTest
+{
+public:
+    MusicianStructureTests() : juce::UnitTest ("Estructura del músico", "deGuevara") {}
+
+    void runTest() override
+    {
+        const auto lib = loadLibrary();
+        generator::Params p;
+
+        // Toma plana: estrofa y estribillo suenan igual en el audio
+        auto a = song();
+        std::fill (a.barEnergy.begin(), a.barEnergy.end(), 0.6f);
+        using R = SectionRole;
+        structure::setSections (a, { { 0, R::Intro }, { 2, R::Verse }, { 6, R::PreChorus }, { 8, R::Chorus }, { 12, R::Verse }, { 14, R::Chorus } });
+
+        beginTest ("Las partes del mismo tipo comparten letra; intro sin letra");
+        {
+            expectEquals ((int) a.sections.size(), 6);
+            expect (a.structureFromMusician);
+            expectEquals (a.sections[1].label, a.sections[4].label);
+            expectEquals (a.sections[3].label, a.sections[5].label);
+            expect (a.sections[1].label != a.sections[3].label);
+            expectEquals (a.letterFor (a.sections[0]), juce::String::charToString (0x00B7));
+            expectEquals (a.sections[5].numBars, 2, "la última llega al final");
+            expect (a.sections[3].crash, "se entra al estribillo con crash");
+            expect (! a.sections[5].fill, "la última no lleva fill");
+        }
+
+        beginTest ("La estrofa se contiene y el estribillo se abre, aunque la toma suene igual");
+        {
+            const auto perf = generator::generate (a, lib, p);
+            auto avg = [&] (double from, double to)
+            {
+                double s = 0.0;
+                int n = 0;
+                for (auto& h : perf.hits)
+                    if (h.beat >= from && h.beat < to && (h.piece == kit::Snare || h.piece == kit::Kick)) { s += h.velocity; ++n; }
+                return s / juce::jmax (1, n);
+            };
+            expectGreaterThan (avg (32.0, 44.0), avg (8.0, 20.0) * 1.05); // estribillo (8-11) frente a estrofa (2-4)
+        }
+
+        beginTest ("Estrofa floja: side stick en el 2 y el 4");
+        {
+            auto quiet = p;
+            quiet.intensity = 0.2f;
+            const auto perf = generator::generate (a, lib, quiet);
+            int rim = 0, snare = 0;
+            for (auto& h : perf.hits)
+                if (h.beat >= 9.0 && h.beat < 19.5)
+                {
+                    rim += h.piece == kit::SideStick;
+                    snare += h.piece == kit::Snare;
+                }
+            expectGreaterThan (rim, 4);
+            expectEquals (snare, 0);
+        }
+
+        beginTest ("Al estribillo se entra con fill");
+        {
+            const auto perf = generator::generate (a, lib, p);
+            expect (std::any_of (perf.hits.begin(), perf.hits.end(), [] (auto& h)
+                                 { return h.beat >= 30.0 && h.beat < 32.0 && kit::isTom (h.piece); })
+                    || std::count_if (perf.hits.begin(), perf.hits.end(), [] (auto& h) { return h.beat >= 30.0 && h.beat < 32.0 && h.piece == kit::Snare; }) >= 3);
+        }
+
+        beginTest ("Se guarda quién dio la estructura");
+        {
+            juce::MemoryOutputStream out;
+            a.write (out);
+            SongAnalysis back;
+            juce::MemoryInputStream in (out.getData(), out.getDataSize(), false);
+            expect (back.read (in));
+            expect (back.structureFromMusician);
+            expect (back.sections[2].role == SectionRole::PreChorus);
+        }
+
+        beginTest ("set_part corrige una parte y deja el resto");
+        {
+            auto b = song(); // estrofa 0-7 y estribillo 8-15, detectadas
+            b.sections[0].intensityOffset = 0.3f;  // ajuste del músico en la estrofa
+            b.sections[1].intensityOffset = -0.2f; // y en el estribillo
+            structure::setPart (b, 12, -1, SectionRole::Bridge); // «del 13 al final es un puente»
+            expectEquals ((int) b.sections.size(), 3);
+            expect (b.sections[0].role == SectionRole::Verse);
+            expectWithinAbsoluteError (b.sections[0].intensityOffset, 0.3f, 1e-6f, "la estrofa no se toca");
+            expectEquals (b.sections[1].firstBar, 8);
+            expectEquals (b.sections[1].numBars, 4);
+            expect (b.sections[2].role == SectionRole::Bridge);
+            expectEquals (b.sections[2].numBars, 4);
+            expect (b.structureFromMusician);
+
+            structure::setPart (b, 2, 6, SectionRole::PreChorus); // en medio de la estrofa
+            expectEquals ((int) b.sections.size(), 5);
+            expect (b.sections[1].role == SectionRole::PreChorus && b.sections[1].firstBar == 2 && b.sections[1].numBars == 4);
+            expect (b.sections[0].role == SectionRole::Verse && b.sections[2].role == SectionRole::Verse);
+            expectEquals (b.sections[0].label, b.sections[2].label, "las dos mitades de la estrofa son la misma parte");
+        }
+
+        beginTest ("La detección automática vuelve a marcarla como detectada");
+        {
+            auto b = a;
+            structure::detectSections (b);
+            expect (! b.structureFromMusician);
+        }
+    }
+};
+
+static MusicianStructureTests musicianStructureTests;

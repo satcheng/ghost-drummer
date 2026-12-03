@@ -12,7 +12,8 @@ inline constexpr int stepsPerBeat = 4;
 inline constexpr int numBarFeatures = 12 + 8; // croma + bandas de energía
 inline constexpr int wavePointsPerBar = 48;
 
-enum class SectionRole : uint8_t { Intro, Verse, Chorus, Bridge, Other, Outro, Break };
+enum class SectionRole : uint8_t { Intro, Verse, Chorus, Bridge, Other, Outro, Break, PreChorus };
+inline constexpr int numSectionRoles = 8;
 
 // Nombre en inglés: la interfaz lo traduce con i18n::tr y el chat lo usa tal cual
 inline juce::String roleName (SectionRole r)
@@ -25,6 +26,7 @@ inline juce::String roleName (SectionRole r)
         case SectionRole::Bridge: return "Bridge";
         case SectionRole::Outro:  return "Outro";
         case SectionRole::Break:  return "Break";
+        case SectionRole::PreChorus: return "Pre-chorus";
         case SectionRole::Other:  return "Part";
         default:                  return "Part";
     }
@@ -90,6 +92,7 @@ struct SongAnalysis
     std::vector<float> wave;        // pico por punto, wavePointsPerBar por compás (0..1)
     std::vector<Section> sections;
     std::vector<Edit> edits;        // en el orden en que se pidieron; se aplican en ese orden
+    bool structureFromMusician = false; // las secciones las dio el músico (por el agente), no el análisis
     static constexpr int maxEdits = 200;
 
     bool isValid() const { return numBars > 0 && (int) barEnergy.size() == numBars; }
@@ -97,10 +100,13 @@ struct SongAnalysis
 
     bool isSilentBar (int bar) const { return barLevelDb[(size_t) bar] < -50.0f; }
 
+    // Intro, final y parones no llevan letra (no se repiten como partes de la canción)
+    static bool hasLetter (SectionRole r) { return r != SectionRole::Intro && r != SectionRole::Outro && r != SectionRole::Break; }
+
     // Letra visible de una sección: «·» para intro y final, A, B, C... para el resto
     juce::String letterFor (const Section& s) const
     {
-        if (s.role == SectionRole::Intro || s.role == SectionRole::Outro || s.role == SectionRole::Break)
+        if (! hasLetter (s.role))
             return juce::String::charToString (0x00B7);
         return juce::String::charToString ((juce::juce_wchar) ('A' + juce::jmin (s.label, 25)));
     }
@@ -108,7 +114,7 @@ struct SongAnalysis
     // ---- Persistencia (se guarda dentro del proyecto de Ableton) ----
     void write (juce::OutputStream& out) const
     {
-        out.writeInt (4); // versión
+        out.writeInt (5); // versión
         out.writeString (fileName);
         out.writeDouble (bpm);
         out.writeInt (beatsPerBar);
@@ -144,6 +150,7 @@ struct SongAnalysis
             out.writeByte ((char) e.action);
             out.writeFloat (e.amount);
         }
+        out.writeBool (structureFromMusician);
         out.writeInt (endMarker);
     }
 
@@ -151,8 +158,9 @@ struct SongAnalysis
     // se usa como índice y se limpian los valores no finitos.
     bool read (juce::InputStream& in)
     {
-        const int version = in.readInt(); // la 2 no guardaba el desfase; la 4 añade los cambios por tramos
-        if (version < 2 || version > 4)
+        // La 2 no guardaba el desfase; la 4 añade los cambios por tramos; la 5, de quién es la estructura
+        const int version = in.readInt();
+        if (version < 2 || version > 5)
             return false;
         fileName = in.readString();
         bpm = in.readDouble();
@@ -184,7 +192,7 @@ struct SongAnalysis
             s.firstBar = in.readInt();
             s.numBars = in.readInt();
             s.label = in.readInt();
-            s.role = (SectionRole) juce::jlimit (0, 6, (int) in.readByte());
+            s.role = (SectionRole) juce::jlimit (0, numSectionRoles - 1, (int) (unsigned char) in.readByte());
             s.energy = juce::jlimit (0.0f, 1.0f, finite (in.readFloat()));
             s.fill = in.readBool();
             s.crash = in.readBool();
@@ -211,6 +219,7 @@ struct SongAnalysis
                 edits.push_back (e);
             }
         }
+        structureFromMusician = version >= 5 && in.readBool();
         if (in.readInt() != endMarker)
             return false;
 
@@ -218,7 +227,7 @@ struct SongAnalysis
         int next = 0;
         for (auto& s : sections)
         {
-            if (s.firstBar != next || s.numBars < 1 || s.numBars > numBars - s.firstBar || s.label < 0 || s.label >= numBars)
+            if (s.firstBar != next || s.numBars < 1 || s.numBars > numBars - s.firstBar || s.label < 0 || s.label > 25)
                 return false;
             next = s.firstBar + s.numBars;
         }

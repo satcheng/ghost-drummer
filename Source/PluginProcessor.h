@@ -119,6 +119,9 @@ public:
     juce::String newVariation() override;
     juce::var editRange (const juce::String& action, const juce::String& from, const juce::String& to, double amount) override;
     juce::String removeEdit (int id) override;
+    juce::var setStructure (const juce::var& sections) override;
+    juce::String useDetectedStructure() override;
+    juce::var setPart (const juce::String& role, const juce::String& from, const juce::String& to) override;
 
     // Lo último que cambió el agente, para la interfaz: texto ya traducido y tramo en compases de la
     // toma (-1 si no es un tramo). serial cambia con cada cambio.
@@ -179,6 +182,7 @@ private:
     AgentNote agentNote;
     void noteAgent (const juce::String& text, double fromBar = -1.0, double toBar = -1.0);
     juce::String sectionName (int section) const; // «compases 15-16», para la interfaz
+    juce::String describeSections() const;        // para el agente: «Verse 5-9 (0:09.1), ...»
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DrummerProcessor)
 };

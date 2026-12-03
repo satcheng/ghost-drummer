@@ -30,6 +30,25 @@ struct Drummer : control::Controls
         return juce::var (o);
     }
     juce::String removeEdit (int id) override { ++changes; lastRemoved = id; return {}; }
+    int structureParts = -1;
+    juce::var setStructure (const juce::var& sections) override
+    {
+        ++changes;
+        structureParts = sections.size();
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("done", "ok");
+        return juce::var (o);
+    }
+    juce::String useDetectedStructure() override { ++changes; return {}; }
+    juce::String lastPart;
+    juce::var setPart (const juce::String& role, const juce::String& from, const juce::String& to) override
+    {
+        ++changes;
+        lastPart = role + "|" + from + "|" + to;
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("done", "ok");
+        return juce::var (o);
+    }
 };
 
 juce::var parse (const juce::String& s)
@@ -73,7 +92,7 @@ public:
                 names.add (t["name"].toString());
                 expect (t["inputSchema"]["type"].toString() == "object");
             }
-            expectEquals (names.joinIntoString (","), juce::String ("get_song,set_style,set_setting,set_section,new_variation,edit_range,remove_edit"));
+            expectEquals (names.joinIntoString (","), juce::String ("get_song,set_style,set_setting,set_section,new_variation,edit_range,set_structure,set_part,use_detected_structure,remove_edit"));
         }
 
         beginTest ("tools/call hace el cambio y lo cuenta");
@@ -99,6 +118,12 @@ public:
             expectEquals (drummer.lastRemoved, -1);
         }
 
+        beginTest ("set_structure");
+        expect (! (bool) parse (mcp::handle (drummer, call ("set_structure", R"({"sections":[{"start":"1","role":"intro"},{"start":"0:12","role":"verse"}]})")))["result"]["isError"]);
+        expectEquals (drummer.structureParts, 2);
+        expect (! (bool) parse (mcp::handle (drummer, call ("set_part", R"({"role":"chorus","from":"0:45"})")))["result"]["isError"]);
+        expectEquals (drummer.lastPart, juce::String ("chorus|0:45|"));
+
         beginTest ("Argumentos raros: error para el agente y no se toca nada");
         {
             const int before = drummer.changes.load();
@@ -118,6 +143,10 @@ public:
                               call ("remove_edit", R"({"id":1,"all":true})"),
                               call ("remove_edit", R"({"id":-1})"),
                               call ("remove_edit", R"({"all":"yes"})"),
+                              call ("set_structure", R"({"sections":"intro at 1"})"),
+                              call ("set_structure", "{}"),
+                              call ("set_part", R"({"role":"chorus"})"),
+                              call ("set_part", R"({"role":"chorus","from":45})"),
                               call ("rm_rf", "{}") })
                 expect ((bool) parse (mcp::handle (drummer, bad))["result"]["isError"], bad);
             expectEquals (drummer.changes.load(), before);

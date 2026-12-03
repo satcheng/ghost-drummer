@@ -30,6 +30,9 @@ struct Offline : control::Controls
     juce::String newVariation() override { return why(); }
     juce::var editRange (const juce::String&, const juce::String&, const juce::String&, double) override { return describeSong(); }
     juce::String removeEdit (int) override { return why(); }
+    juce::var setStructure (const juce::var&) override { return describeSong(); }
+    juce::String useDetectedStructure() override { return why(); }
+    juce::var setPart (const juce::String&, const juce::String&, const juce::String&) override { return describeSong(); }
 };
 
 // El plugin abierto más reciente. Los sockets que ya no responden (Ableton se cerró de golpe) se borran.

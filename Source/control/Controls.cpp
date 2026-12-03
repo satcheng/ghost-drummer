@@ -56,6 +56,23 @@ juce::var Bridge::editRange (const juce::String& action, const juce::String& fro
     return callForObject ([action, from, to, amount] (Controls& c) { return c.editRange (action, from, to, amount); });
 }
 
+juce::var Bridge::setStructure (const juce::var& sections)
+{
+    // Copia propia: el var del hilo del MCP no se comparte con el de mensajes
+    const auto copy = juce::JSON::parse (juce::JSON::toString (sections, true));
+    return callForObject ([copy] (Controls& c) { return c.setStructure (copy); });
+}
+
+juce::var Bridge::setPart (const juce::String& role, const juce::String& from, const juce::String& to)
+{
+    return callForObject ([role, from, to] (Controls& c) { return c.setPart (role, from, to); });
+}
+
+juce::String Bridge::useDetectedStructure()
+{
+    return call ([] (Controls& c) { return c.useDetectedStructure(); });
+}
+
 juce::String Bridge::removeEdit (int id)
 {
     return call ([id] (Controls& c) { return c.removeEdit (id); });
