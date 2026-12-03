@@ -35,7 +35,7 @@ How it connects: each plugin instance listens on a Unix socket in `~/Library/App
 ## How it works
 - **Analysis** (`Source/analysis/`): onsets per sixteenth note (spectral flux, full band and low end), plus energy and chroma per bar. Structure comes from a self-similarity matrix: Foote novelty, boundaries every 4 or 8 bars, A/B/C labels and a role for each part (intro, verse, chorus, bridge, outro).
 - **Generator** (`Source/generator/`, `Source/groove/`): real bars from the Groove MIDI Dataset, chosen by style, energy and complexity. Repeated sections play the same groove, the kick follows the take's low-end accents, and each section gets a crash on entry and a fill at the end. Humanize reuses the original drummer's microtiming.
-- **Sampler** (`Source/sampler/`): a 12-piece kit (Big Rusty Drums) with velocity layers, round robins and hi-hat choke, embedded in the plugin. It runs on the audio thread, so it never allocates or blocks.
+- **Sampler** (`Source/sampler/`): a 12-piece studio kit (DRSKit, CC-BY 4.0) with up to 8 velocity layers, up to 8 round robins per layer, two alternating crashes and hi-hat choke, embedded in the plugin. It runs on the audio thread, so it never allocates or blocks.
 - **Mix** (`Source/mix/`): EQ, parallel compression and a convolution room.
 - **Listening** (`Source/listen/`): what comes in through the sidechain is written at its place in the song, in mono at 22–24 kHz, without allocating on the audio thread. When the transport stops, new bars are analysed.
 - **Control API** (`Source/control/`): what an agent can read and change: the song, the style, global settings, each section and a new variation. A bridge runs each call on the message thread and disconnects when the plugin closes.
@@ -65,8 +65,8 @@ build-tools/Render_artefacts/Release/Render.app/Contents/MacOS/Render take.wav 1
 They are generated with the tools in `tools/` and committed to the repo. You only need to rebuild them if the source data changes:
 
 ```bash
-tools/fetch_kit.sh                                                         # samples into tools/data/brd
-build-tools/KitBuilder_artefacts/Release/KitBuilder tools/data/brd Resources/kit
+tools/fetch_kit.sh                                                         # DRSKit samples into tools/data/drs
+build-tools/KitBuilder_artefacts/Release/KitBuilder tools/data/drs Resources/kit
 # Groove MIDI Dataset (MIDI only) unzipped into tools/data/gmd:
 # https://storage.googleapis.com/magentadata/datasets/groove/groove-v1.0.0-midionly.zip
 build-tools/GrooveBuilder_artefacts/Release/GrooveBuilder tools/data/gmd/groove Resources/grooves.bin

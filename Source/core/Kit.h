@@ -37,8 +37,9 @@ inline constexpr std::array<PieceInfo, NumPieces> pieces { {
 } };
 
 // Cada pieza trae de 1 a maxLayers capas de velocity y de 1 a maxRoundRobins golpes por capa
+// (cada capa puede tener un número distinto de golpes)
 inline constexpr int maxLayers = 8;
-inline constexpr int maxRoundRobins = 4;
+inline constexpr int maxRoundRobins = 8;
 
 // Pieza que corresponde a una nota GM entrante (-1 si no hay)
 inline int pieceForNote (int note)

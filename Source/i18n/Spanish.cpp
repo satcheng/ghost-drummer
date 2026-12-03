@@ -19,7 +19,7 @@ countries: es mx ar co cl pe ve uy ec bo py cr pa do gt hn sv ni cu pr
 "Room" = "Sala"
 "Volume" = "Volumen"
 "Energy" = "Energía"
-"Kit: Big Rusty" = "Kit: Big Rusty"
+"Kit: DRSKit" = "Kit: DRSKit"
 "12 pieces" = "12 piezas"
 "Take accents" = "Acentos de la toma"
 "Analysing the take..." = "Analizando la toma..."
