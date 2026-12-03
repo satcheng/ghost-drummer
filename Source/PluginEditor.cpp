@@ -135,7 +135,7 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.drawText ("Ghost Drummer", 68, 24, 240, 24, juce::Justification::centredLeft);
     g.setColour (theme::muted);
     g.setFont (theme::body (12.0f));
-    g.drawText (i18n::tr ("Kit: Big Rusty") + juce::String::fromUTF8 (" \xc2\xb7 ") + i18n::tr ("12 pieces"), 68, 46, 240, 18, juce::Justification::centredLeft);
+    g.drawText (i18n::tr ("Kit: DRSKit") + juce::String::fromUTF8 (" \xc2\xb7 ") + i18n::tr ("12 pieces"), 68, 46, 240, 18, juce::Justification::centredLeft);
 
     // Estado: qué está haciendo el batería
     g.setColour (theme::panel);
