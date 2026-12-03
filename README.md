@@ -26,7 +26,7 @@ or in any MCP client's config as a stdio server with that command. Then ask thin
 
 Tools: `get_song`, `set_style`, `set_setting` (intensity, complexity, feel, humanize, follow, room, volume), `set_section` (fill, crash and intensity per section) and `new_variation`. The plugin's **Agent** panel shows when an agent is connected.
 
-How it connects: each plugin instance listens on a Unix socket in `~/Library/Application Support/Ghost Drummer/mcp/` (folder `0700`, socket `0600`, and only processes of the same user are served). `ghost-drummer-mcp` talks to the most recently opened instance; if none is open, its tools say so. Everything coming from the agent is validated before it touches the plugin, and lines over 1 MB close the connection.
+How it connects: each plugin instance listens on a Unix socket in `~/Library/Application Support/Ghost Drummer/mcp/` (folder `0700`, socket `0600`, and only processes of the same user are served). `ghost-drummer-mcp` connects as soon as the agent starts it and talks to the most recently opened instance. If none is open, its tools say so, and it keeps looking every second, so the panel shows the agent as soon as you open Ableton. Everything coming from the agent is validated before it touches the plugin, and lines over 1 MB close the connection.
 
 ## How it works
 - **Analysis** (`Source/analysis/`): onsets per sixteenth note (spectral flux, full band and low end), plus energy and chroma per bar. Structure comes from a self-similarity matrix: Foote novelty, boundaries every 4 or 8 bars, A/B/C labels and a role for each part (intro, verse, chorus, bridge, outro).
