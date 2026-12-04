@@ -1,0 +1,341 @@
+#include "PluginEditor.h"
+#include "i18n/Strings.h"
+
+namespace
+{
+void styleLabel (juce::Label& l, juce::Font f, juce::Colour c)
+{
+    l.setFont (f);
+    l.setColour (juce::Label::textColourId, c);
+    l.setJustificationType (juce::Justification::centredLeft);
+    l.setInterceptsMouseClicks (false, false);
+}
+} // namespace
+
+// ---------------------------------------------------------------------------
+void DrummerEditor::DragMidiButton::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.0f);
+    // Con batería lista es la acción principal (relleno); antes, un hueco punteado y apagado
+    const bool ready = editor.proc.getPerformance() != nullptr && ! editor.proc.getPerformance()->hits.empty();
+    auto c = theme::muted;
+    if (ready)
+    {
+        g.setColour (isMouseOver() ? theme::accent.brighter (0.1f) : theme::accent);
+        g.fillRoundedRectangle (r, 8.0f);
+        c = theme::onAccent;
+    }
+    else
+    {
+        juce::Path border;
+        border.addRoundedRectangle (r, 8.0f);
+        juce::Path dashed;
+        const float dashes[] { 5.0f, 3.0f };
+        juce::PathStrokeType (1.2f).createDashedStroke (dashed, border, dashes, 2);
+        g.setColour (c);
+        g.fillPath (dashed);
+    }
+    g.setColour (c);
+
+    auto content = r.reduced (14.0f, 0.0f);
+    auto icon = content.removeFromLeft (16.0f).withSizeKeepingCentre (16.0f, 16.0f);
+    juce::Path arrow;
+    arrow.startNewSubPath (icon.getCentreX(), icon.getY());
+    arrow.lineTo (icon.getCentreX(), icon.getBottom() - 4.0f);
+    arrow.startNewSubPath (icon.getX() + 3.0f, icon.getCentreY());
+    arrow.lineTo (icon.getCentreX(), icon.getBottom() - 4.0f);
+    arrow.lineTo (icon.getRight() - 3.0f, icon.getCentreY());
+    arrow.startNewSubPath (icon.getX(), icon.getBottom());
+    arrow.lineTo (icon.getRight(), icon.getBottom());
+    g.strokePath (arrow, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    content.removeFromLeft (8.0f);
+    g.setFont (theme::strong (13.0f));
+    g.drawText (i18n::tr ("Drag MIDI to Ableton"), content, juce::Justification::centredLeft, true);
+}
+
+void DrummerEditor::DragMidiButton::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging || e.getDistanceFromDragStart() < 5)
+        return;
+    dragging = true;
+
+    auto file = editor.proc.exportMidi();
+    if (file.existsAsFile())
+        juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this);
+    else
+        editor.showMessage (i18n::tr ("Play the song first so the drummer can listen to it"), 90);
+}
+
+void DrummerEditor::DragMidiButton::mouseUp (const juce::MouseEvent&)
+{
+    if (! dragging)
+    {
+        const int bar = (int) editor.proc.params.getRawParameterValue (paramid::startBar)->load();
+        editor.showMessage (i18n::tr ("Drag it onto a MIDI track in Ableton, at bar %1", bar), 120);
+    }
+    dragging = false;
+}
+
+// ---------------------------------------------------------------------------
+DrummerEditor::DrummerEditor (DrummerProcessor& p)
+    : AudioProcessorEditor (p), proc (p)
+{
+    agentNoteShown = proc.getAgentNote().serial; // al abrir la ventana no se destaca lo de antes
+    setLookAndFeel (&lnf);
+
+    addAndMakeVisible (dragButton);
+    dragButton.setTitle (i18n::tr ("Drag MIDI to Ableton"));
+
+    for (auto* l : { &fileLabel, &infoLabel })
+        addAndMakeVisible (l);
+    styleLabel (fileLabel, theme::title (15.0f), theme::text);
+    styleLabel (infoLabel, theme::body (13.0f), theme::muted);
+
+    addAndMakeVisible (songView);
+    songView.setTitle (i18n::tr ("Song"));
+
+    setFocusContainerType (FocusContainerType::keyboardFocusContainer);
+
+    proc.addChangeListener (this);
+    lastHostStatus = hostStatus();
+    refreshSong();
+
+    setResizable (true, true);
+    setResizeLimits (860, 480, 1800, 1100);
+    setSize (1100, 600);
+    startTimerHz (30);
+}
+
+DrummerEditor::~DrummerEditor()
+{
+    proc.removeChangeListener (this);
+    setLookAndFeel (nullptr);
+}
+
+// ---------------------------------------------------------------------------
+void DrummerEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (theme::background);
+
+    // Logo y título
+    auto logo = juce::Rectangle<float> (20.0f, 26.0f, 36.0f, 36.0f);
+    g.setColour (theme::accent);
+    g.drawEllipse (logo.reduced (1.0f), 2.0f);
+    juce::Path drum;
+    auto d = logo.reduced (10.0f);
+    drum.addCentredArc (d.getCentreX(), d.getY() + 3.0f, d.getWidth() / 2, 3.0f, 0.0f, 0.0f, juce::MathConstants<float>::twoPi, true);
+    drum.startNewSubPath (d.getX(), d.getY() + 3.0f);
+    drum.lineTo (d.getX(), d.getBottom() - 3.0f);
+    drum.addCentredArc (d.getCentreX(), d.getBottom() - 3.0f, d.getWidth() / 2, 3.0f, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, false);
+    drum.lineTo (d.getRight(), d.getY() + 3.0f);
+    g.strokePath (drum, juce::PathStrokeType (1.6f));
+
+    g.setColour (theme::text);
+    g.setFont (theme::title (20.0f));
+    g.drawText ("Ghost Drummer", 68, 24, 240, 24, juce::Justification::centredLeft);
+    g.setColour (theme::muted);
+    g.setFont (theme::body (12.0f));
+    g.drawText (i18n::tr ("Kit: DRSKit") + juce::String::fromUTF8 (" \xc2\xb7 ") + i18n::tr ("12 pieces"), 68, 46, 240, 18, juce::Justification::centredLeft);
+
+    // Estado: qué está haciendo el batería
+    g.setColour (theme::panel);
+    g.fillRoundedRectangle (statusPill.toFloat(), 8.0f);
+    g.setColour (theme::border);
+    g.drawRoundedRectangle (statusPill.toFloat().reduced (0.5f), 8.0f, 1.0f);
+    const auto st = proc.getStatus();
+    const bool listening = proc.isListening();
+    const auto dot = st == DrummerProcessor::Status::Error ? theme::danger
+                   : st == DrummerProcessor::Status::Analysing || listening ? theme::accent
+                   : proc.host.known.load() ? theme::teal : theme::muted;
+    auto pill = statusPill.reduced (14, 0);
+    g.setColour (dot);
+    g.fillEllipse (pill.removeFromLeft (8).withSizeKeepingCentre (8, 8).toFloat());
+    pill.removeFromLeft (10);
+    g.setColour (st == DrummerProcessor::Status::Error ? theme::danger : listening ? theme::text : theme::muted);
+    g.setFont (theme::body (13.0f));
+    const auto text = transientTicks > 0 ? transientMessage
+                    : st == DrummerProcessor::Status::Analysing || st == DrummerProcessor::Status::Error ? proc.getStatusText()
+                    : lastHostStatus; // se calcula en el timer: hostStatus() consume el pico del sidechain
+    g.drawFittedText (text, pill, juce::Justification::centredLeft, 1, 1.0f);
+
+    // Paneles
+    for (auto r : { songPanel, agentPanel })
+    {
+        g.setColour (theme::panel);
+        g.fillRoundedRectangle (r.toFloat(), 12.0f);
+        g.setColour (theme::border);
+        g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 12.0f, 1.0f);
+    }
+
+    // Leyenda del panel de canción
+    if (proc.getAnalysis().isValid())
+    {
+        auto legend = juce::Rectangle<int> (songPanel.getRight() - 260, songPanel.getY() + 16, 240, 22);
+        g.setFont (theme::body (12.0f));
+        g.setColour (theme::teal);
+        g.fillRect (legend.getX(), legend.getCentreY() - 1, 10, 2);
+        g.setColour (theme::muted);
+        g.drawText (i18n::tr ("Take accents"), legend.getX() + 16, legend.getY(), 110, legend.getHeight(), juce::Justification::centredLeft);
+        g.setColour (theme::accent);
+        g.fillRoundedRectangle ((float) legend.getX() + 140.0f, (float) legend.getCentreY() - 5.0f, 10.0f, 10.0f, 2.0f);
+        g.setColour (theme::muted);
+        g.drawText (i18n::tr ("Energy"), legend.getX() + 156, legend.getY(), 84, legend.getHeight(), juce::Justification::centredLeft);
+    }
+
+    // Agente: la conversación que maneja al batería, por MCP
+    auto agent = agentPanel.reduced (20, 0);
+    g.setColour (theme::text);
+    g.setFont (theme::title (15.0f));
+    g.drawText (i18n::tr ("Agent"), agent.removeFromLeft (90), juce::Justification::centredLeft);
+    const bool connected = proc.isAgentConnected();
+    const bool ready = proc.isMcpListening();
+    g.setColour (connected ? theme::teal : ready ? theme::muted : theme::danger);
+    g.fillEllipse (agent.removeFromLeft (8).withSizeKeepingCentre (8, 8).toFloat());
+    agent.removeFromLeft (10);
+    g.setFont (theme::body (13.0f));
+    g.setColour (connected ? theme::text : theme::muted);
+    g.drawText (connected ? i18n::tr ("Agent connected") : ready ? i18n::tr ("No agent connected") : i18n::tr ("MCP unavailable"),
+                agent.removeFromLeft (200), juce::Justification::centredLeft);
+    const auto& note = proc.getAgentNote();
+    if (note.text.isNotEmpty())
+    {
+        // Lo último que ha cambiado el agente
+        g.setColour (theme::accent);
+        g.setFont (theme::strong (13.0f));
+        g.drawText (i18n::tr ("Last change: %1", note.text), agent, juce::Justification::centredRight, true);
+        return;
+    }
+    g.setColour (theme::muted);
+    g.drawText (connected ? i18n::tr ("Style, intensity, fills and everything else are changed from the conversation.")
+                          : i18n::tr ("Connect it with the MCP server: ghost-drummer-mcp"),
+                agent, juce::Justification::centredRight, true);
+}
+
+void DrummerEditor::resized()
+{
+    auto r = getLocalBounds().reduced (20);
+
+    // Cabecera: título | estado | arrastrar MIDI
+    auto header = r.removeFromTop (48);
+    header.removeFromLeft (290);
+    dragButton.setBounds (header.removeFromRight (220).withSizeKeepingCentre (220, 40));
+    header.removeFromRight (12);
+    statusPill = header.withSizeKeepingCentre (header.getWidth(), 40);
+    r.removeFromTop (16);
+
+    // Agente, abajo
+    agentPanel = r.removeFromBottom (56);
+    r.removeFromBottom (16);
+
+    // Canción
+    songPanel = r;
+    auto song = songPanel.reduced (16);
+    auto songHeader = song.removeFromTop (26);
+    fileLabel.setBounds (songHeader.removeFromLeft (220));
+    infoLabel.setBounds (songHeader.removeFromLeft (juce::jmax (0, songHeader.getWidth() - 270)));
+    song.removeFromTop (12);
+    songView.setBounds (song);
+}
+
+// ---------------------------------------------------------------------------
+void DrummerEditor::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    refreshSong();
+}
+
+void DrummerEditor::showMessage (const juce::String& text, int ticks)
+{
+    transientMessage = text;
+    transientTicks = ticks;
+    repaint (statusPill);
+}
+
+void DrummerEditor::refreshSong()
+{
+    const auto& a = proc.getAnalysis();
+    const auto st = proc.getStatus();
+
+    songView.setEmptyMessage (st == DrummerProcessor::Status::Analysing
+                                  ? i18n::tr ("Analysing the take...")
+                                  : i18n::tr ("In this plugin's Sidechain, pick the track with your take and play the song from bar 1.") + "\n"
+                                        + i18n::tr ("When you stop, the drummer plays along."));
+    songView.setSong (a.isValid() ? &a : nullptr, proc.getPerformance(), -1);
+
+    if (a.isValid())
+    {
+        fileLabel.setText (a.fileName, juce::dontSendNotification);
+        const int secs = juce::roundToInt (a.durationSeconds);
+        // El estilo se cambia desde la conversación: aquí solo se ve cuál suena
+        const auto* style = proc.params.getParameter (paramid::style);
+        infoLabel.setText (i18n::tr ("%1 \xc2\xb7 %2 bars \xc2\xb7 %3 BPM", juce::String (secs / 60) + ":" + juce::String (secs % 60).paddedLeft ('0', 2),
+                                     a.numBars, juce::String (a.bpm, 1))
+                               + juce::String::fromUTF8 (" \xc2\xb7 ") + style->getCurrentValueAsText(),
+                           juce::dontSendNotification);
+    }
+    else
+    {
+        fileLabel.setText (i18n::tr ("No take yet"), juce::dontSendNotification);
+        infoLabel.setText ({}, juce::dontSendNotification);
+    }
+    dragButton.repaint();
+    repaint();
+}
+
+void DrummerEditor::timerCallback()
+{
+    if (transientTicks > 0 && --transientTicks == 0)
+        repaint (statusPill);
+
+    std::optional<double> beat;
+    if (proc.host.playing.load())
+        beat = proc.host.ppq.load();
+    songView.setPlayheadBeat (beat);
+
+    if (const auto& note = proc.getAgentNote(); note.serial != agentNoteShown)
+    {
+        agentNoteShown = note.serial;
+        songView.flash (note.fromBar, note.toBar);
+        repaint (agentPanel);
+    }
+
+    if (const bool connected = proc.isAgentConnected(); connected != agentWasConnected)
+    {
+        agentWasConnected = connected;
+        repaint (agentPanel);
+    }
+
+    const auto s = hostStatus();
+    if (s != lastHostStatus)
+    {
+        lastHostStatus = s;
+        repaint (statusPill);
+    }
+}
+
+juce::String DrummerEditor::hostStatus() const
+{
+    const auto& h = proc.host;
+    if (! h.known.load())
+        return i18n::tr ("No DAW transport \xc2\xb7 120 BPM");
+    if (h.playing.load() && ! proc.isListening() && ! proc.getAnalysis().isValid())
+    {
+        // Sonando pero sin escuchar: dice por qué, para poder arreglarlo desde Ableton
+        const float peak = proc.sidechain.peak.exchange (0.0f);
+        if (proc.sidechain.channels.load() == 0)
+            return i18n::tr ("Sidechain off: pick the take's track in the plugin's Sidechain");
+        if (peak < 1.0e-4f)
+            return i18n::tr ("The sidechain is silent: check the take's track and Pre FX");
+    }
+    if (proc.isListening())
+    {
+        const int secs = (int) proc.getRecorder().recordedSeconds();
+        return i18n::tr ("Listening to the sidechain \xc2\xb7 %1", juce::String::formatted ("%d:%02d", secs / 60, secs % 60));
+    }
+    const auto& a = proc.getAnalysis();
+    if (a.isValid() && std::abs (a.bpm - h.bpm.load()) > 0.05)
+        return i18n::tr ("Tempo changed (%1 \xe2\x86\x92 %2 BPM): play the song again", juce::String (a.bpm, 1), juce::String (h.bpm.load(), 1));
+    if (! a.isValid())
+        return i18n::tr ("Waiting for the song \xc2\xb7 %1 BPM \xc2\xb7 %2/%3", juce::String (h.bpm.load(), 1), h.numerator.load(), h.denominator.load());
+    return i18n::tr ("Synced to Ableton \xc2\xb7 %1 BPM \xc2\xb7 %2/%3", juce::String (h.bpm.load(), 1), h.numerator.load(), h.denominator.load());
+}
+
