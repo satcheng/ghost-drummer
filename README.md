@@ -8,6 +8,13 @@ VST3 + AU instrument for macOS, built in C++ with JUCE 8.
 
 The interface is in English, or in Spanish when the system language is Spanish.
 
+## Install
+Download `Ghost-Drummer-<version>.pkg` from [Releases](../../releases) and run it. It installs the VST3 and AU in `/Library/Audio/Plug-Ins` and the MCP bridge (`ghost-drummer-mcp`, see below) in `/Library/Application Support/Ghost Drummer/bin`. Then rescan plugins in your DAW.
+
+Until releases are signed and notarized, macOS blocks the installer the first time: open **System Settings → Privacy & Security** and click **Open Anyway**.
+
+Tested in Ableton Live on macOS. It is a standard VST3/AU instrument with a sidechain input, so other DAWs should work, but they haven't been tested yet (see the issues).
+
 ## How to use it
 1. Put the plugin on a MIDI track in Ableton.
 2. In the plugin's **Sidechain** selector, pick the track with your take (or the master). Play the song from bar 1: the plugin listens, and when you stop it analyses what it heard at Ableton's tempo. Playing only part of the song again doesn't throw away your changes; new bars or a new tempo trigger a new analysis.
@@ -16,11 +23,13 @@ The interface is in English, or in Spanish when the system language is Spanish.
 The panel only shows information: what the drummer is doing, the song it heard and the agent connection. Everything you change (style, intensity, feel, fills, crashes...) is asked for in a conversation with an AI agent through MCP (see below). The settings are also plugin parameters, so Ableton can automate them.
 
 ## Talk to it from an agent (MCP)
-The panel only shows information; you change the drums in a conversation. Building the project also builds **`ghost-drummer-mcp`**, a small MCP server, and copies it to `~/Library/Application Support/Ghost Drummer/bin/`. Register it in your agent, for example in Claude Code:
+The panel only shows information; you change the drums in a conversation. **`ghost-drummer-mcp`** is a small MCP server that comes with the installer. Register it in your agent, for example in Claude Code:
 
 ```sh
-claude mcp add ghost-drummer -- "$HOME/Library/Application Support/Ghost Drummer/bin/ghost-drummer-mcp"
+claude mcp add --scope user ghost-drummer -- "/Library/Application Support/Ghost Drummer/bin/ghost-drummer-mcp"
 ```
+
+If you built the project yourself, it is in your user folder instead: `~/Library/Application Support/Ghost Drummer/bin/ghost-drummer-mcp`.
 
 or in any MCP client's config as a stdio server with that command. Then ask things like *"calmer in the bridge"*, *"no fill before the last chorus"* or *"try it funkier"*.
 
@@ -73,7 +82,7 @@ build-tools/GrooveBuilder_artefacts/Release/GrooveBuilder tools/data/gmd/groove 
 ```
 
 ### Installer
-`scripts/package.sh` builds `dist/Ghost-Drummer-<version>.pkg` (universal, VST3 + AU). For macOS to open it on other machines it has to be signed and notarized with an Apple Developer account (see the variables at the top of the script).
+`scripts/package.sh` builds `dist/Ghost-Drummer-<version>.pkg` (universal: VST3, AU and `ghost-drummer-mcp`). For macOS to open it on other machines it has to be signed and notarized with an Apple Developer account (see the variables at the top of the script).
 
 ## Roadmap
 - [x] MCP server: control the drummer from Claude, a terminal or any MCP client
