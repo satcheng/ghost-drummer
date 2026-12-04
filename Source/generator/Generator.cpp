@@ -63,17 +63,10 @@ const groove::Groove* chooseBeat (const std::vector<Candidate>& pool, float leve
     return best;
 }
 
-// Fill como lo tocaría un batería: crece en volumen hasta el siguiente compás. Las figuras salen
-// de un vocabulario conocido (bajar por los toms, redobles de caja, caja y toms alternados,
-// figuras con silencios); la semilla elige entre ellas y nunca repite la figura del fill anterior.
-//   beats: tiempos que dura (los últimos del compás); subdivision: 2 corcheas, 3 tresillos, 4 semicorcheas
-std::vector<groove::Hit> makeFill (int beats, int subdivision, float level, bool kickOnBeats, juce::Random& rng, std::string& lastFigure)
+// Figuras de fill que conoce el batería: una pieza por nota ('.' silencio), por duración y
+// subdivisión (bajar por los toms, redobles de caja, caja y toms alternados, figuras con silencios)
+const std::vector<std::string>& fillPool (int beats, int perBeat)
 {
-    using P = kit::Piece;
-    const int perBeat = subdivision;
-    const int notes = beats * perBeat;
-
-    // Figura: una pieza por nota ('.' silencio). Se elige una de cada familia según la longitud.
     static const std::vector<std::string> oneBeat4 { "SSSS", "SSHM", "S.HF", "SSMF", "S.SS", "SSFF", ".SSS", "S.FF", "HHFF" };
     static const std::vector<std::string> twoBeats4 { "SSSSHHFF", "SSHHMMFF", "S.SSH.F.", "SSSSHMFF", "S.S.SSSS", "SFSFSFSF",
                                                       "..SSHHFF", "S..SS.SS", "SSHHSSFF", "S.HHM.FF", "SSS.FFF." };
@@ -83,15 +76,78 @@ std::vector<groove::Hit> makeFill (int beats, int subdivision, float level, bool
     static const std::vector<std::string> twoBeats3 { "SSSHHF", "SSHMMF", "S.SSSS", "SHFSHF" };
     static const std::vector<std::string> oneBeat2 { "SS", "HF", "SF" };
     static const std::vector<std::string> twoBeats2 { "SSHF", "SHMF", "SSSS", "S.SF" };
+    if (perBeat == 3) return beats == 1 ? oneBeat3 : twoBeats3;
+    if (perBeat == 2) return beats == 1 ? oneBeat2 : twoBeats2;
+    return beats == 1 ? oneBeat4 : beats == 2 ? twoBeats4 : fourBeats4;
+}
 
-    const std::vector<std::string>* pool = nullptr;
-    if (perBeat == 3)      pool = beats == 1 ? &oneBeat3 : &twoBeats3;
-    else if (perBeat == 2) pool = beats == 1 ? &oneBeat2 : &twoBeats2;
-    else                   pool = beats == 1 ? &oneBeat4 : beats == 2 ? &twoBeats4 : &fourBeats4;
-    std::string figure = (*pool)[(size_t) rng.nextInt ((int) pool->size())];
-    for (int tries = 0; tries < 8 && figure == lastFigure; ++tries) // un batería no repite el fill anterior
-        figure = (*pool)[(size_t) rng.nextInt ((int) pool->size())];
-    lastFigure = figure;
+// Lo que un batería usa en un tema: pocos recursos, que repite con intención en vez de estrenar
+// uno en cada cambio. Lo elige la semilla al empezar:
+// - Fills: dos figuras de diario (cada transición usa siempre la misma) y una reservada para entrar
+//   al estribillo. Al repetirse cambian un detalle, nunca el primer golpe ni el remate.
+// - Un adorno de toms para la sección más fuerte, en algunos finales de frase y no más.
+// - Cuánto abre el charles al cerrar cada frase.
+class Repertoire
+{
+public:
+    enum FillSlot { Everyday = 0, IntoChorus = 2 };
+    static constexpr int tomBudget = 3; // veces que saca el adorno de toms en todo el tema
+
+    explicit Repertoire (uint32_t songSeed) : seed (songSeed)
+    {
+        juce::Random r ((juce::int64) seed * 53 + 11);
+        tomFigure = r.nextInt (3);
+        phraseOpen = 0.5f + 0.15f * r.nextFloat();
+    }
+
+    // Figura para un fill. slot: 0 o 1 (de diario) o IntoChorus
+    std::string fill (int beats, int perBeat, int slot)
+    {
+        const auto& pool = fillPool (beats, perBeat);
+        // El orden de las figuras es propio de cada tema: usa las primeras
+        juce::Random order ((juce::int64) seed * 977 + beats * 10 + perBeat);
+        std::vector<size_t> idx (pool.size());
+        std::iota (idx.begin(), idx.end(), 0);
+        for (size_t i = idx.size() - 1; i > 0; --i)
+            std::swap (idx[i], idx[(size_t) order.nextInt ((int) i + 1)]);
+        std::string figure = pool[idx[(size_t) slot % idx.size()]];
+
+        const int use = uses[{ &pool, slot }]++;
+        if (use > 0 && figure.size() > 2)
+        {
+            // Cada repetición toca un sitio distinto de la figura
+            juce::Random r ((juce::int64) seed * 31337 + slot * 101 + (juce::int64) figure.size());
+            const int inner = (int) figure.size() - 2;
+            char& c = figure[(size_t) (1 + (r.nextInt (inner) + use) % inner)];
+            c = c == '.' ? 'S' : c == 'S' ? (use % 2 == 1 ? '.' : 'H') : c == 'H' ? 'M' : c == 'M' ? 'F' : 'M';
+        }
+        return figure;
+    }
+
+    bool takeTomResource()
+    {
+        if (tomUses >= tomBudget)
+            return false;
+        ++tomUses;
+        return true;
+    }
+
+    int tomFigure = 0;      // 0: tom base en el «3 e»; 1: tom alto y base en «4 y a»; 2: base en «4 y a»
+    float phraseOpen = 0.6f; // apertura del charles en el «y» del 4 al cerrar frase
+
+private:
+    uint32_t seed;
+    std::map<std::pair<const void*, int>, int> uses;
+    int tomUses = 0;
+};
+
+// Fill como lo tocaría un batería: crece en volumen hasta el siguiente compás.
+//   beats: tiempos que dura (los últimos del compás); subdivision: 2 corcheas, 3 tresillos, 4 semicorcheas
+std::vector<groove::Hit> makeFill (int beats, int subdivision, float level, bool kickOnBeats, std::string figure)
+{
+    using P = kit::Piece;
+    const int perBeat = subdivision;
+    const int notes = beats * perBeat;
     while ((int) figure.size() < notes)      // 4 tiempos con tresillos/corcheas: se dobla la de 2
         figure = std::string (figure.size(), 'S').substr (0, (size_t) notes - figure.size()) + figure;
 
@@ -266,7 +322,7 @@ std::vector<int> sectionKickAccents (const SongAnalysis& a, const Section& s, fl
 
 // Cambios por tramos (los pide el agente), encima de lo generado y en el orden en que se pidieron.
 // Un golpe cuenta como dentro del tramo por su sitio en la rejilla, no por su microtiming.
-void applyEdits (Performance& perf, const SongAnalysis& a, const Params& p, std::string& lastFillFigure)
+void applyEdits (Performance& perf, const SongAnalysis& a, const Params& p, Repertoire& repertoire)
 {
     const double origin = p.firstBar * (double) a.beatsPerBar;
     constexpr double slack = 0.125; // media semicorchea: el feel puede adelantar un golpe del tramo
@@ -317,10 +373,10 @@ void applyEdits (Performance& perf, const SongAnalysis& a, const Params& p, std:
                 const int beats = juce::jlimit (1, 4, (int) std::lround (to - from));
                 const double start = to - beats;
                 keepOnly (start, to, [] (int) { return false; });
-                juce::Random rng ((juce::int64) p.seed * 7919 + (juce::int64) i * 104729 + (juce::int64) std::llround (e.fromBeat * 4.0));
                 const int subdivision = p.style == groove::Shuffle ? 3 : a.bpm > 150.0 ? 2 : 4;
                 const int firstTick = (4 - beats) * ticksPerBeat;
-                for (auto& h : makeFill (beats, subdivision, level, p.complexity > 0.5f, rng, lastFillFigure))
+                const auto figure = repertoire.fill (beats, subdivision, (int) (i % 2));
+                for (auto& h : makeFill (beats, subdivision, level, p.complexity > 0.5f, figure))
                     perf.hits.push_back ({ start + (h.offset - firstTick) / (double) ticksPerBeat, h.piece, h.velocity / 127.0f });
                 break;
             }
@@ -403,7 +459,19 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
     }
 
     juce::Random jitterRng ((juce::int64) p.seed);
-    std::string lastFillFigure;
+    Repertoire repertoire (p.seed);
+    // El adorno de toms es para el tipo de sección más fuerte
+    int tomKey = -1;
+    float tomLevel = 0.45f;
+    for (auto& [key, lv] : levelByKey)
+        if (lv.first / (float) lv.second > tomLevel)
+        {
+            tomLevel = lv.first / (float) lv.second;
+            tomKey = key;
+        }
+    // Apertura del charles: un punto intermedio que va cambiando poco a poco, compás a compás
+    juce::Random hatRng ((juce::int64) p.seed * 61 + 7);
+    float hatBase = 0.2f;
     const int steps = a.stepsPerBar();
 
     for (size_t si = 0; si < a.sections.size(); ++si)
@@ -497,7 +565,6 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             {
                 const auto& next = a.sections[si + 1];
                 const float rise = next.energy - s.energy;
-                juce::Random rng ((juce::int64) p.seed * 104729 + (juce::int64) si * 7907 + (juce::int64) (s.label * 31 + next.label));
                 int fillBeats = rise > 0.4f && p.complexity > 0.65f && mode == Mode::Full ? 4
                               : rise > -0.15f ? 2
                               : rise > -0.35f ? 1 : 0;
@@ -512,7 +579,11 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                     const float fillLevel = rise < -0.15f ? level * 0.7f : juce::jmax (level, sectionLevel (next, p));
                     const int from = (4 - fillBeats) * ticksPerBeat - stepTicks / 4;
                     hits.erase (std::remove_if (hits.begin(), hits.end(), [&] (auto& h) { return h.offset >= from; }), hits.end());
-                    fillHits = makeFill (fillBeats, subdivision, fillLevel, p.complexity > 0.5f && rise > 0.0f, rng, lastFillFigure);
+                    // Cada transición tiene su figura; la reservada, para entrar al estribillo
+                    const int slot = next.role == SectionRole::Chorus && s.role != SectionRole::Chorus
+                                       ? Repertoire::IntoChorus : next.label % 2;
+                    fillHits = makeFill (fillBeats, subdivision, fillLevel, p.complexity > 0.5f && rise > 0.0f,
+                                         repertoire.fill (fillBeats, subdivision, slot));
                     info.hasFill = true;
                 }
             }
@@ -520,7 +591,27 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             // Adorno cada 4 compases, siempre el mismo en la sección y solo de caja y bombo (lo que
             // suena con el resto del patrón): bombo que anticipa el 1, caja en el «4 a» o arrastre
             // de caja en el 4 (dos semicorcheas que crecen hacia el compás siguiente)
-            if (basic && mode == Mode::Full && i % 4 == 3 && ! fillBar)
+            // En la sección más fuerte, algunos finales de frase llevan el adorno de toms del tema; la
+            // mano derecha deja el charles para tocarlos
+            const bool phraseEnd = mode == Mode::Full && i % 4 == 3 && ! fillBar;
+            if (basic && phraseEnd && keyOf (s) == tomKey && repertoire.takeTomResource())
+            {
+                const int fig = repertoire.tomFigure;
+                const int at = fig == 0 ? 2 * ticksPerBeat + stepTicks : 3 * ticksPerBeat + ticksPerBeat / 2;
+                hits.erase (std::remove_if (hits.begin(), hits.end(), [&] (auto& h)
+                            { return kit::isTimeKeeper (h.piece) && h.offset >= at - stepTicks / 2 && h.offset < at + (fig == 0 ? 1 : 2) * stepTicks - stepTicks / 2; }),
+                            hits.end());
+                if (fig == 0)
+                    hits.push_back ({ (int16_t) at, kit::TomFloor, 92 });
+                else
+                {
+                    hits.push_back ({ (int16_t) at, (uint8_t) (fig == 1 ? kit::TomHigh : kit::TomFloor), 90 });
+                    hits.push_back ({ (int16_t) (at + stepTicks), kit::TomFloor, 100 });
+                    if (fig == 2 && ! hasPieceNear (hits, at, stepTicks / 2, { kit::Kick }))
+                        hits.push_back ({ (int16_t) at, kit::Kick, 96 });
+                }
+            }
+            else if (basic && phraseEnd)
             {
                 juce::Random orn ((juce::int64) p.seed * 31 + keyOf (s));
                 const int kind = orn.nextInt (3);
@@ -576,6 +667,10 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             // crece hacia el estribillo.
             const float build = s.role == SectionRole::PreChorus && s.numBars > 1 ? 0.85f + 0.3f * (float) i / (float) (s.numBars - 1) : 1.0f;
             const float barGain = juce::jlimit (0.5f, 1.25f, (0.6f + 0.6f * level + 0.25f * (a.barEnergy[(size_t) bar] - s.energy)) * build);
+            // El charles abre y cierra poco: un punto intermedio que cambia despacio, algo más cerrado en
+            // los tiempos y más suelto en los contratiempos; se abre en el «y» del 4 al cerrar la frase
+            hatBase = juce::jlimit (0.12f, 0.35f, hatBase + 0.14f * hatRng.nextFloat() - 0.07f);
+            const int hatPhraseTick = 3 * ticksPerBeat + (tripletGrid ? ticksPerBeat * 2 / 3 : ticksPerBeat / 2);
             const auto groovePart = hits.size();
             hits.insert (hits.end(), fillHits.begin(), fillHits.end());
             for (size_t hi = 0; hi < hits.size(); ++hi)
@@ -595,13 +690,19 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                                          + jitterBeats * (2.0 * jitterRng.nextDouble() - 1.0));
                 d.velocity = juce::jlimit (0.02f, 1.0f, h.velocity / 127.0f * gain
                                                          * (1.0f + velJitter * (2.0f * jitterRng.nextFloat() - 1.0f)));
+                if (h.piece == kit::HatClosed)
+                {
+                    const float o = phraseEnd && grid == hatPhraseTick ? repertoire.phraseOpen
+                                  : hatBase + (grid % ticksPerBeat == 0 ? -0.05f : 0.03f);
+                    d.openness = juce::jlimit (0.0f, 1.0f, mode == Mode::Full ? o : 0.5f * o);
+                }
                 perf.hits.push_back (d);
             }
         }
         perf.sections.push_back (info);
     }
 
-    applyEdits (perf, a, p, lastFillFigure);
+    applyEdits (perf, a, p, repertoire);
     perf.sort();
     return perf;
 }

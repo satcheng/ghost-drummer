@@ -4,7 +4,8 @@
 #include <array>
 
 // Sampler de batería one-shot: cada nota dispara una pieza entera (ignora
-// note-off), con capas de velocity, round robin, choke de hi-hat y polifonía.
+// note-off), con capas de velocity, round robin, choke de hi-hat, apertura del
+// charles (CC4) y polifonía.
 class DrumSampler
 {
 public:
@@ -65,65 +66,35 @@ public:
     // Volumen de cada pieza en la mezcla (0..2)
     void setPieceGain (int piece, float gain) { pieceGain[(size_t) piece] = gain; }
 
+    // Apertura del charles para los próximos golpes cerrados (0 cerrado .. 1 casi abierto). Llega por
+    // CC4, el pedal del charles en las baterías electrónicas.
+    void setHatOpenness (float o) { hatOpenness = juce::jlimit (0.0f, 1.0f, o); }
+
     // velocity en rango 0..1
     void noteOn (int note, float velocity)
     {
         const int piece = kit::pieceForNote (note);
         if (piece < 0 || velocity <= 0.0f)
             return;
-
         velocity = juce::jlimit (0.0f, 1.0f, velocity);
-        const int layers = layerCount[(size_t) piece];
-        if (layers == 0)
-            return;
-        const int layer = juce::jmin (layers - 1, (int) (velocity * (float) layers));
 
-        // Round robin al azar, sin repetir el último golpe de esa capa (evita el efecto metralleta)
-        const int numRR = rrCount[(size_t) piece][(size_t) layer];
-        auto& last = lastRoundRobin[(size_t) piece][(size_t) layer];
-        int rr = numRR > 1 ? rng.nextInt (numRR - 1) : 0;
-        if (numRR > 1 && rr >= last)
-            ++rr;
-        last = rr;
-        const auto& s = samples[(size_t) piece][(size_t) layer][(size_t) rr];
-        if (s.numFrames() < 2)
-            return;
-
-        // Choke: el hi-hat cerrado o pisado corta el abierto
-        if (piece == kit::HatClosed || piece == kit::HatPedal)
+        // Choke: cada golpe de charles corta lo que sonaba del anterior, como los platos al juntarse
+        if (kit::isHat (piece))
             for (auto& v : voices)
-                if (v.active && v.piece == kit::HatOpen)
+                if (v.active && kit::isHat (v.piece))
                     startFade (v, 0.008);
 
-        // Como mucho 4 golpes de la misma pieza sonando: el más antiguo se apaga rápido
-        Voice* oldestSame = nullptr;
-        int same = 0;
-        for (auto& v : voices)
-            if (v.active && v.piece == piece && v.fadeStep == 0.0f)
-            {
-                ++same;
-                if (oldestSame == nullptr || v.age < oldestSame->age)
-                    oldestSame = &v;
-            }
-        if (same >= 4 && oldestSame != nullptr)
-            startFade (*oldestSame, 0.015);
-
-        // Dentro de la capa, la velocity ajusta el volumen de forma continua
-        // Con muchas capas, cada una cubre poco margen de volumen
-        const float layerPos = velocity * (float) layers - (float) layer;    // 0..1 dentro de la capa
-        const float span = juce::jmin (0.45f, 1.8f / (float) layers);
-        const float gain = (1.0f - span + span * layerPos) * pieceGain[(size_t) piece];
-
-        auto& v = findVoice();
-        v.active   = true;
-        v.piece    = piece;
-        v.sample   = &s;
-        v.pos      = 0.0;
-        v.step     = s.rate / hostSampleRate;
-        v.gain     = gain;
-        v.fade     = 1.0f;
-        v.fadeStep = 0.0f;
-        v.age      = ++ageCounter;
+        if (piece != kit::HatClosed)
+        {
+            startVoice (piece, velocity, 1.0f, 0.0, 0.0f);
+            return;
+        }
+        // Charles cerrado según la apertura: la cola cae de 300 dB/s (cerrado) a 40 dB/s, y desde
+        // un cuarto de apertura se mezcla algo del abierto (el chasquido de los platos sueltos)
+        const float openMix = juce::jmax (0.0f, hatOpenness - 0.25f) * 0.8f;
+        startVoice (piece, velocity, 1.0f - 0.5f * openMix, 0.012, 300.0f - 260.0f * hatOpenness);
+        if (openMix > 0.0f)
+            startVoice (kit::HatOpen, velocity, openMix, 0.0, 0.0f);
     }
 
     // Suma las voces activas en out[start, start + num)
@@ -152,7 +123,7 @@ public:
                 }
 
                 const float frac = (float) (v.pos - (double) i0);
-                const float g = v.gain * v.fade * scale;
+                const float g = v.gain * v.fade * v.env * scale;
                 for (int ch = 0; ch < outCh; ++ch)
                 {
                     const int c = juce::jmin (ch, 1);
@@ -162,6 +133,12 @@ public:
 
                 v.pos += v.step;
                 v.fade -= v.fadeStep;
+                if (v.hold > 0)
+                    --v.hold;
+                else
+                    v.env *= v.decay;
+                if (v.env < 1.0e-4f)
+                    v.fade = 0.0f;
             }
         }
     }
@@ -188,8 +165,64 @@ private:
         const Sample* sample = nullptr;
         double pos = 0.0, step = 1.0;
         float gain = 1.0f, fade = 1.0f, fadeStep = 0.0f;
+        int hold = 0;                     // muestras antes de que empiece a caer la cola
+        float env = 1.0f, decay = 1.0f;   // cola: env se multiplica por decay en cada muestra
         uint64_t age = 0;
     };
+
+    // Un golpe de la pieza. gainScale escala su volumen; con dbPerSecond > 0 la cola cae a ese ritmo
+    // a partir de holdSeconds
+    void startVoice (int piece, float velocity, float gainScale, double holdSeconds, float dbPerSecond)
+    {
+        const int layers = layerCount[(size_t) piece];
+        if (layers == 0)
+            return;
+        const int layer = juce::jmin (layers - 1, (int) (velocity * (float) layers));
+
+        // Round robin al azar, sin repetir el último golpe de esa capa (evita el efecto metralleta)
+        const int numRR = rrCount[(size_t) piece][(size_t) layer];
+        auto& last = lastRoundRobin[(size_t) piece][(size_t) layer];
+        int rr = numRR > 1 ? rng.nextInt (numRR - 1) : 0;
+        if (numRR > 1 && rr >= last)
+            ++rr;
+        last = rr;
+        const auto& s = samples[(size_t) piece][(size_t) layer][(size_t) rr];
+        if (s.numFrames() < 2)
+            return;
+
+        // Como mucho 4 golpes de la misma pieza sonando: el más antiguo se apaga rápido
+        Voice* oldestSame = nullptr;
+        int same = 0;
+        for (auto& v : voices)
+            if (v.active && v.piece == piece && v.fadeStep == 0.0f)
+            {
+                ++same;
+                if (oldestSame == nullptr || v.age < oldestSame->age)
+                    oldestSame = &v;
+            }
+        if (same >= 4 && oldestSame != nullptr)
+            startFade (*oldestSame, 0.015);
+
+        // Dentro de la capa, la velocity ajusta el volumen de forma continua
+        // Con muchas capas, cada una cubre poco margen de volumen
+        const float layerPos = velocity * (float) layers - (float) layer;    // 0..1 dentro de la capa
+        const float span = juce::jmin (0.45f, 1.8f / (float) layers);
+        const float gain = (1.0f - span + span * layerPos) * pieceGain[(size_t) piece] * gainScale;
+
+        auto& v = findVoice();
+        v.active   = true;
+        v.piece    = piece;
+        v.sample   = &s;
+        v.pos      = 0.0;
+        v.step     = s.rate / hostSampleRate;
+        v.gain     = gain;
+        v.fade     = 1.0f;
+        v.fadeStep = 0.0f;
+        v.age      = ++ageCounter;
+        v.env      = 1.0f;
+        v.hold     = (int) (holdSeconds * hostSampleRate);
+        v.decay    = dbPerSecond > 0.0f ? juce::Decibels::decibelsToGain (-dbPerSecond / (float) hostSampleRate) : 1.0f;
+    }
 
     void startFade (Voice& v, double seconds)
     {
@@ -213,7 +246,9 @@ private:
     std::array<int, kit::NumPieces> layerCount {};
     std::array<std::array<int, kit::maxLayers>, kit::NumPieces> rrCount {}, lastRoundRobin {};
     juce::Random rng { 1234 };
-    std::array<float, kit::NumPieces> pieceGain { 1.0f, 1.0f, 0.7f, 0.42f, 0.4f, 0.45f, 0.8f, 0.8f, 0.85f, 0.5f, 0.45f, 0.45f };
+    // El charles va bajo en la mezcla: marca el tiempo sin tapar caja y bombo
+    std::array<float, kit::NumPieces> pieceGain { 1.0f, 1.0f, 0.7f, 0.21f, 0.2f, 0.23f, 0.8f, 0.8f, 0.85f, 0.5f, 0.45f, 0.45f };
+    float hatOpenness = 0.0f;
     std::array<Voice, 64> voices;
     double hostSampleRate = 44100.0;
     uint64_t ageCounter = 0;
