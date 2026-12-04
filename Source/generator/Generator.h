@@ -10,6 +10,8 @@
 //   por estilo, intensidad (energía de la sección) y complejidad.
 // - Bombo añadido en los acentos graves que se repiten en la sección.
 // - Crash al entrar en sección y fill en el último compás, según cada sección.
+// - Un repertorio por tema, como cualquier músico: pocas figuras de fill que se repiten con
+//   variaciones, un adorno de toms que sale pocas veces y el charles que abre y cierra con mesura.
 // - Humanize (microtiming original del batería, escalado) y feel (delante/detrás).
 // Determinista: misma entrada y misma semilla, misma interpretación.
 namespace generator

@@ -12,6 +12,7 @@ struct DrumHit
     double beat = 0.0;     // posición en negras desde el compás 1 de Ableton
     uint8_t piece = 0;     // kit::Piece
     float velocity = 0.0f; // 0..1
+    float openness = 0.0f; // charles cerrado: 0 cerrado del todo .. 1 casi abierto (CC4 en el MIDI)
 };
 
 // Una sección de la canción tal y como se generó (para pintarla)

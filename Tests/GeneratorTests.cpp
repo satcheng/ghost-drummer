@@ -308,37 +308,90 @@ public:
             expect (barPattern (perf, b0 + 1) == barPattern (perf, b0 + 5));
         }
 
-        beginTest ("Los fills de la misma transición no se repiten");
+        beginTest (juce::String::fromUTF8 ("Repertorio: la misma transición repite su fill con un detalle cambiado"));
         {
-            // A B A B: dos veces el paso de estrofa a estribillo
+            // A B A B A B: tres veces el paso de estrofa a estribillo
             auto ab = makeAnalysis();
-            const int n = 32;
+            const int n = 48;
             ab.numBars = n;
             ab.stepAccent.assign ((size_t) n * 16, 0.1f);
             ab.stepLow.assign ((size_t) n * 16, 0.05f);
             ab.barEnergy.assign ((size_t) n, 0.4f);
-            for (int bar : { 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31 })
-                ab.barEnergy[(size_t) bar] = 0.9f;
             ab.barLevelDb.assign ((size_t) n, -20.0f);
             ab.barFeatures.assign ((size_t) n, {});
             ab.wave.assign ((size_t) n * wavePointsPerBar, 0.5f);
             auto verse = ab.sections[0], chorus = ab.sections[1];
             chorus.fill = true;
-            auto verse2 = verse, chorus2 = chorus;
-            verse2.firstBar = 16;
-            chorus2.firstBar = 24;
-            ab.sections = { verse, chorus, verse2, chorus2 };
+            ab.sections.clear();
+            for (int k = 0; k < 3; ++k)
+            {
+                verse.firstBar = 16 * k;
+                chorus.firstBar = 16 * k + 8;
+                ab.sections.push_back (verse);
+                ab.sections.push_back (chorus);
+                for (int bar = chorus.firstBar; bar < chorus.firstBar + 8; ++bar)
+                    ab.barEnergy[(size_t) bar] = 0.9f;
+            }
             auto perf = generator::generate (ab, lib, p);
             auto fillOf = [&] (int bar)
             {
                 std::set<std::pair<int, int>> f;
                 for (auto& x : barPattern (perf, p.firstBar + bar))
-                    if (x.first == kit::Snare || kit::isTom (x.first))
-                        if (x.second >= 8)
-                            f.insert (x);
+                    if ((x.first == kit::Snare || kit::isTom (x.first)) && x.second >= 8)
+                        f.insert (x);
                 return f;
             };
-            expect (fillOf (7) != fillOf (23), "el fill de A a B cambia la segunda vez");
+            auto shared = [] (const std::set<std::pair<int, int>>& x, const std::set<std::pair<int, int>>& y)
+            {
+                int common = 0;
+                for (auto& e : x)
+                    common += y.count (e) > 0 ? 1 : 0;
+                return (float) common / (float) juce::jmax ((size_t) 1, juce::jmax (x.size(), y.size()));
+            };
+            const auto f1 = fillOf (7), f2 = fillOf (23), f3 = fillOf (39);
+            expect (! f1.empty());
+            expect (f1 != f2 && f2 != f3, "cada vez cambia un detalle");
+            expectGreaterOrEqual (shared (f1, f2), 0.6f, "pero es la misma figura");
+            expectGreaterOrEqual (shared (f1, f3), 0.6f, "pero es la misma figura");
+
+            // El adorno de toms sale pocas veces, y solo en el estribillo
+            int tomBars = 0;
+            for (int bar = 0; bar < n; ++bar)
+            {
+                if (bar % 16 == 7) // fills
+                    continue;
+                bool toms = false;
+                for (auto& x : barPattern (perf, p.firstBar + bar))
+                    toms = toms || kit::isTom (x.first);
+                if (toms)
+                {
+                    ++tomBars;
+                    expectGreaterOrEqual (bar % 16, 8, juce::String::fromUTF8 ("toms fuera del estribillo, compás ") + juce::String (bar + 1));
+                }
+            }
+            expectGreaterThan (tomBars, 0, juce::String::fromUTF8 ("el adorno de toms sale"));
+            expectLessOrEqual (tomBars, 3, juce::String::fromUTF8 ("pero no siempre"));
+        }
+
+        beginTest (juce::String::fromUTF8 ("El charles abre y cierra con mesura"));
+        {
+            std::vector<float> open;
+            for (auto& h : p1.hits)
+                if (h.piece == kit::HatClosed)
+                    open.push_back (h.openness);
+            expect (! open.empty());
+            std::sort (open.begin(), open.end());
+            const float median = open[open.size() / 2];
+            expectGreaterThan (median, 0.05f, "un punto intermedio");
+            expectLessThan (median, 0.35f, juce::String::fromUTF8 ("casi siempre cerrado"));
+            expectLessOrEqual (open.back(), 0.7f, "nunca abierto del todo");
+            expectGreaterThan (open.back() - open.front(), 0.2f, "va cambiando");
+            // Se abre al cerrar la frase: el «y» del 4 del compás 4
+            float phrase = 0.0f;
+            for (auto& h : p1.hits)
+                if (h.piece == kit::HatClosed && std::abs (h.beat - ((p.firstBar + 3) * 4.0 + 3.5)) < 0.05)
+                    phrase = h.openness;
+            expectGreaterOrEqual (phrase, 0.5f);
         }
 
         beginTest ("Exportar MIDI");
@@ -353,6 +406,10 @@ public:
                 expectEquals (ev->message.getChannel(), 10);
             }
         expectEquals (noteOns, (int) p1.hits.size());
+        int pedal = 0;
+        for (auto* ev : *midi.getTrack (0))
+            pedal += ev->message.isControllerOfType (4) ? 1 : 0;
+        expectGreaterThan (pedal, 10, "la apertura del charles va en CC4");
         expectLessThan (firstTick, (double) midiexport::ticksPerQuarter); // el clip empieza en el compás de la toma
     }
 };

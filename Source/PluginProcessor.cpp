@@ -261,6 +261,8 @@ void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
             {
                 const int offset = juce::jlimit (0, numSamples - 1, (int) ((hits[i].beat - start) / beatsPerSample));
                 const auto vel = (juce::uint8) juce::jlimit (1, 127, juce::roundToInt (hits[i].velocity * 127.0f));
+                if (hits[i].piece == kit::HatClosed) // apertura del charles antes del golpe
+                    midi.addEvent (juce::MidiMessage::controllerEvent (10, 4, juce::roundToInt (hits[i].openness * 127.0f)), offset);
                 midi.addEvent (juce::MidiMessage::noteOn (10, kit::pieces[hits[i].piece].note, vel), offset);
             }
         }
@@ -277,6 +279,8 @@ void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         const auto msg = meta.getMessage();
         if (msg.isNoteOn())
             sampler.noteOn (msg.getNoteNumber(), msg.getFloatVelocity());
+        else if (msg.isController() && msg.getControllerNumber() == 4)
+            sampler.setHatOpenness ((float) msg.getControllerValue() / 127.0f);
     }
     sampler.render (buffer, pos, numSamples - pos);
     midi.clear();
