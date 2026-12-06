@@ -16,7 +16,7 @@ Módulos (todos los lleva Darío):
 Comandos:
 - Compilar y tests: `cmake -B build-dev -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release && cmake --build build-dev -j8 && ./build-dev/Tests_artefacts/Release/Tests`
 - Validar el AU: `auval -v aumu Dgdr Dgvr`
-- Probar sin DAW: herramienta `Render` (ver README). Con `DG_LISTEN=1` la toma entra por el sidechain; con `DG_MCP_WAIT=20` se queda abierto para probar `ghost-drummer-mcp`.
+- Probar sin DAW: herramienta `Render` (ver README). Con `DG_LISTEN=1` la toma entra por el sidechain; con `DG_MCP_WAIT=20` se queda abierto para probar `ghost-drummer-mcp`. Rendimiento: `DG_AUDIO_BENCH=1` mide el coste de audio (48 kHz, buffers de 64 a 512, sonando y parado; `DG_ROOM=0` con la sala a 0) y `DG_BENCH=1` el de la interfaz.
 - Instalador: `scripts/package.sh`
 
 Antes de dar algo por terminado: compila sin avisos, pasan los tests y pasa `auval`.
