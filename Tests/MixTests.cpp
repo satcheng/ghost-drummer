@@ -58,6 +58,90 @@ public:
         beginTest ("La saturación no pasa de 0 dBFS");
         hit (1.0f, 4.0f, peak);
         expectLessOrEqual (peak, 1.0f);
+
+        beginTest (juce::String::fromUTF8 ("En silencio el bus descansa y vuelve sin restos de lo que sonó"));
+        {
+            const double sr = 44100.0;
+            const int block = 64;
+            DrumBus used, fresh;
+            used.prepare (sr, block);
+            fresh.prepare (sr, block);
+            juce::AudioBuffer<float> b (2, block), f (2, block);
+            waitForRoom (used, b);
+            waitForRoom (fresh, f);
+
+            auto feed = [&] (DrumBus& bus, juce::AudioBuffer<float>& buf, bool withHit, float room)
+            {
+                buf.clear();
+                if (withHit)
+                    for (int i = 0; i < block; ++i)
+                        for (int ch = 0; ch < 2; ++ch)
+                            buf.setSample (ch, i, 0.5f * std::sin (0.3f * (float) i));
+                bus.process (buf, room);
+            };
+            feed (used, b, true, 1.0f);
+            bool silent = true;
+            for (int k = 0; k < (int) (2.0 * sr) / block; ++k)
+            {
+                feed (used, b, false, 1.0f);
+                if (k * block > 1.5 * sr) // pasada la cola: silencio exacto
+                    silent = silent && b.getMagnitude (0, block) == 0.0f;
+            }
+            expect (silent, "tras la cola, silencio exacto");
+
+            // El mismo golpe suena igual que en un bus que no ha tocado nada (tras el fundido con el que
+            // JUCE cambia a la respuesta de la sala recién cargada)
+            for (int k = 0; k < (int) (0.5 * sr) / block; ++k)
+                feed (fresh, f, false, 1.0f);
+            float diff = 0.0f;
+            for (int k = 0; k < (int) (0.5 * sr) / block; ++k)
+            {
+                feed (used, b, k == 0, 1.0f);
+                feed (fresh, f, k == 0, 1.0f);
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int i = 0; i < block; ++i)
+                        diff = juce::jmax (diff, std::abs (b.getSample (ch, i) - f.getSample (ch, i)));
+            }
+            expectLessThan (diff, 1.0e-5f, "sin restos al volver");
+        }
+
+        beginTest ("Con la sala a 0 no se calcula, y al subirla no vuelve la cola de antes");
+        {
+            const double sr = 44100.0;
+            const int block = 256;
+            DrumBus bus;
+            bus.prepare (sr, block);
+            juce::AudioBuffer<float> b (2, block);
+            waitForRoom (bus, b);
+            b.clear();
+            for (int i = 0; i < 220; ++i)
+                for (int ch = 0; ch < 2; ++ch)
+                    b.setSample (ch, i, 0.8f * std::sin (0.2f * (float) i));
+            bus.process (b, 0.0f);
+            for (int k = 0; k < 4; ++k)
+            {
+                b.clear();
+                bus.process (b, 0.0f);
+            }
+            float after = 0.0f;
+            for (int k = 0; k < 20; ++k)
+            {
+                b.clear();
+                bus.process (b, 1.0f);
+                after = juce::jmax (after, b.getMagnitude (0, block));
+            }
+            expectLessThan (after, 1.0e-3f);
+        }
+    }
+
+    static void waitForRoom (DrumBus& bus, juce::AudioBuffer<float>& b)
+    {
+        for (int i = 0; i < 200 && ! bus.roomReady(); ++i) // la respuesta de la sala carga en segundo plano
+        {
+            b.clear();
+            bus.process (b, 1.0f);
+            juce::Thread::sleep (5);
+        }
     }
 };
 
