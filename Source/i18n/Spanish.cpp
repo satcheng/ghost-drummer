@@ -68,6 +68,8 @@ countries: es mx ar co cl pe ve uy ec bo py cr pa do gt hn sv ni cu pr
 "Fill" = "Redoble"
 "Louder" = "Más fuerte"
 "Softer" = "Más suave"
+"Count-in" = "Cuenta"
+"Lead-in" = "Entrada"
 "Style: %1" = "Estilo: %1"
 "Follow accents" = "Seguir acentos"
 "Fill at the end of %1" = "Redoble al final de %1"

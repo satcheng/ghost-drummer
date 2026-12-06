@@ -47,8 +47,9 @@ struct Section
 };
 
 // Cambio en un tramo concreto de la canción, encima de lo que genera la sección (lo pide el agente)
-enum class EditAction : uint8_t { Stop, Silence, KickOnly, CymbalsOnly, NoSnare, Crash, Fill, Dynamics };
-inline constexpr int numEditActions = 8;
+// CountIn y LeadIn van al final: los cambios guardados en sesiones anteriores conservan su número
+enum class EditAction : uint8_t { Stop, Silence, KickOnly, CymbalsOnly, NoSnare, Crash, Fill, Dynamics, CountIn, LeadIn };
+inline constexpr int numEditActions = 10;
 
 // Nombre en inglés: lo usa el agente tal cual y la interfaz lo traduce con i18n::tr
 inline juce::String editActionName (EditAction a)
@@ -63,6 +64,8 @@ inline juce::String editActionName (EditAction a)
         case EditAction::Crash:       return "crash";
         case EditAction::Fill:        return "fill";
         case EditAction::Dynamics:    return "dynamics";
+        case EditAction::CountIn:     return "count_in";
+        case EditAction::LeadIn:      return "lead_in";
         default:                      return "stop";
     }
 }

@@ -501,6 +501,57 @@ public:
             expectLessThan (q.sd, 0.5, "con humanize 0, cuantizado y sin deriva");
         }
 
+        beginTest ("Entrada antes de la banda (#39)");
+        {
+            // La toma calla los dos primeros compases: la banda entra en el tercero
+            auto late = makeAnalysis();
+            late.barLevelDb[0] = late.barLevelDb[1] = -70.0f;
+            late.barEnergy[0] = late.barEnergy[1] = 0.0f;
+            late.sections = { { 0, 2, 0, SectionRole::Intro, 0.0f, true, false, 0.0f },
+                              { 2, 6, 1, SectionRole::Verse, 0.4f, true, true, 0.0f },
+                              { 8, 8, 2, SectionRole::Chorus, 0.9f, false, true, 0.0f } };
+            const double b0 = p.firstBar * 4.0;
+            auto hitsIn = [] (const Performance& perf, double from, double to)
+            {
+                std::vector<DrumHit> out;
+                for (auto& h : perf.hits)
+                    if (h.beat >= from - 0.01 && h.beat < to - 0.01)
+                        out.push_back (h);
+                return out;
+            };
+
+            expect (hitsIn (generator::generate (late, lib, p), b0, b0 + 8.0).empty(), "sin pedirlo, espera a la banda");
+
+            auto withLeadIn = late;
+            withLeadIn.edits.push_back ({ 0.0, 8.0, EditAction::LeadIn, 0.0f });
+            const auto lead = generator::generate (withLeadIn, lib, p);
+            const auto bar1 = hitsIn (lead, b0, b0 + 4.0), bar2 = hitsIn (lead, b0 + 4.0, b0 + 7.0);
+            expect (! bar1.empty() && ! bar2.empty(), "toca los dos compases de entrada");
+            int keepers = 0;
+            for (auto& h : bar1)
+            {
+                keepers += kit::isTimeKeeper (h.piece) ? 1 : 0;
+                expect (h.piece != kit::Crash && h.piece != kit::Snare, "groove ligero: sin crash ni caja");
+            }
+            expectGreaterThan (keepers, 3, "marca el tiempo con los platos");
+            const auto pickup = hitsIn (lead, b0 + 7.0, b0 + 8.0);
+            expect (std::any_of (pickup.begin(), pickup.end(), [] (auto& h) { return ! kit::isTimeKeeper (h.piece); }),
+                    "acaba con una anacrusa hacia la banda");
+            expect (hasHit (lead, kit::Crash, b0 + 8.0, 0.05), "la banda entra con crash");
+
+            auto withCount = late;
+            withCount.edits.push_back ({ 4.0, 8.0, EditAction::CountIn, 0.0f });
+            const auto count = hitsIn (generator::generate (withCount, lib, p), b0, b0 + 8.0);
+            expectEquals ((int) count.size(), 4, "cuenta: un golpe por tiempo en el compás 2 y nada más");
+            for (size_t k = 0; k < count.size(); ++k)
+            {
+                expect (count[k].piece == kit::HatPedal);
+                expectWithinAbsoluteError (count[k].beat, b0 + 4.0 + (double) k, 0.001);
+                if (k > 0)
+                    expectGreaterThan (count[k].velocity, count[k - 1].velocity, "cada vez más fuerte");
+            }
+        }
+
         beginTest ("Exportar MIDI");
         auto midi = midiexport::toMidiFile (p1);
         int noteOns = 0;

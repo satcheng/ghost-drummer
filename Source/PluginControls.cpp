@@ -161,7 +161,8 @@ juce::var DrummerProcessor::editRange (const juce::String& actionName, const juc
     static const std::map<juce::String, EditAction> actions {
         { "stop", EditAction::Stop }, { "silence", EditAction::Silence }, { "kick_only", EditAction::KickOnly },
         { "cymbals_only", EditAction::CymbalsOnly }, { "no_snare", EditAction::NoSnare }, { "crash", EditAction::Crash },
-        { "fill", EditAction::Fill }, { "louder", EditAction::Dynamics }, { "softer", EditAction::Dynamics } };
+        { "fill", EditAction::Fill }, { "louder", EditAction::Dynamics }, { "softer", EditAction::Dynamics },
+        { "count_in", EditAction::CountIn }, { "lead_in", EditAction::LeadIn } };
     const auto it = actions.find (actionName);
     if (it == actions.end())
         return result ("error", "Unknown action: " + actionName);
