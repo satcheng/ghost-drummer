@@ -21,6 +21,8 @@ Comandos:
 
 Antes de dar algo por terminado: compila sin avisos, pasan los tests y pasa `auval`.
 
+CI (`.github/workflows/ci.yml`): todo en Linux (compilación con VST3 y Standalone, tests, traducciones y sanitizers), una sola ejecución por cambio, en su PR a `develop`. No corre al fusionar ni en el PR de `develop` a `main`. El AU y `auval` solo existen en macOS: se comprueban en local antes de abrir cada PR. Mientras el repo sea privado, cada minuto de macOS en Actions gasta 10 veces lo que uno de Linux: no añadir trabajos de macOS ni disparadores sin calcular lo que cuestan y preguntar.
+
 Notas:
 - Repo público: README, CREDITS e interfaz en inglés para que lo use cualquiera; este CLAUDE.md y los comentarios siguen en español.
 - Textos de la interfaz: en inglés con `i18n::tr (...)` y su traducción en `Source/i18n/Spanish.cpp`. `scripts/check_translations.py` (también en la CI) avisa si falta alguna. Lo que lee un agente (`describeSong`, errores de los controles) va en inglés y sin traducir.
