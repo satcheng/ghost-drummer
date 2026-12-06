@@ -392,6 +392,44 @@ void applyEdits (Performance& perf, const SongAnalysis& a, const Params& p, Repe
         h.beat = juce::jmax (origin, h.beat);
 }
 
+// Deriva lenta: todo el kit se adelanta o se atrasa a la vez durante unos compases, como un batería
+// real (no solo un desvío suelto por golpe). Un valor por tiempo, en negras, que cambia poco a poco
+// (proceso AR(1) que olvida en unos 4 compases). Con humanize 0.5, unos 6 ms de desviación típica
+// y nunca más de ±9 ms, para no descuadrarse con la banda. Medido contra un batería real en el #41.
+std::vector<double> slowDrift (const SongAnalysis& a, const Params& p, double beatsPerSecond)
+{
+    const double sigmaMs = 12.0 * p.humanize;
+    std::vector<double> out ((size_t) a.numBars * 4 + 1, 0.0);
+    if (sigmaMs <= 0.0)
+        return out;
+    juce::Random rng ((juce::int64) p.seed * 104729 + 3);
+    const double keep = std::exp (-1.0 / 16.0);
+    const double step = std::sqrt (1.0 - keep * keep);
+    auto gauss = [&rng]
+    {
+        double sum = 0.0; // suma de uniformes: casi normal, con media 0 y varianza 1
+        for (int i = 0; i < 12; ++i)
+            sum += rng.nextDouble();
+        return sum - 6.0;
+    };
+    double x = gauss();
+    for (auto& v : out)
+    {
+        v = juce::jlimit (-1.5, 1.5, x) * sigmaMs / 1000.0 * beatsPerSecond;
+        x = keep * x + step * gauss();
+    }
+    return out;
+}
+
+// La deriva en un punto de la toma (en negras desde su primer compás), interpolando entre tiempos
+double driftAt (const std::vector<double>& drift, double beat)
+{
+    const double pos = juce::jlimit (0.0, (double) drift.size() - 1.0, beat);
+    const auto i = (size_t) pos;
+    const double frac = pos - (double) i;
+    return i + 1 < drift.size() ? drift[i] + frac * (drift[i + 1] - drift[i]) : drift[i];
+}
+
 bool hasPieceNear (const std::vector<groove::Hit>& bar, int tick, int tolerance, std::initializer_list<int> pieces)
 {
     return std::any_of (bar.begin(), bar.end(), [&] (auto& h)
@@ -433,6 +471,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
     const double beatsPerSecond = a.bpm / 60.0;
     const double jitterBeats = juce::jmax (0.0f, p.humanize - 0.5f) * 2.0 * 0.006 * beatsPerSecond;
     const float velJitter = 0.06f * p.humanize;
+    const auto drift = slowDrift (a, p, beatsPerSecond);
     // El batería se pone donde va la toma (no donde va el clic) y el feel se suma encima
     const double feelBeats = (a.timingOffsetMs + p.feelMs) / 1000.0 * beatsPerSecond;
     const bool tripletGrid = p.style == groove::Shuffle;
@@ -687,6 +726,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                 // Nada antes del compás de la toma: al dar a play ahí no sonaría y el MIDI lo pondría en el tick 0
                 d.beat = juce::jmax (p.firstBar * 4.0,
                                      (p.firstBar + bar) * 4.0 + offset / ticksPerBeat + feelBeats
+                                         + driftAt (drift, bar * 4.0 + offset / ticksPerBeat)
                                          + jitterBeats * (2.0 * jitterRng.nextDouble() - 1.0));
                 d.velocity = juce::jlimit (0.02f, 1.0f, h.velocity / 127.0f * gain
                                                          * (1.0f + velJitter * (2.0f * jitterRng.nextFloat() - 1.0f)));

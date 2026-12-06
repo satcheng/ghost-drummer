@@ -1,6 +1,8 @@
 #include "generator/Generator.h"
 #include "export/MidiExport.h"
 #include "core/Kit.h"
+#include <map>
+#include <numeric>
 #include <set>
 
 namespace
@@ -36,6 +38,31 @@ SongAnalysis makeAnalysis()
     return a;
 }
 
+// Una canción de unos 3 minutos a 81 BPM (como la multipista del #41): estrofa y estribillo de 8
+// compases que se alternan
+SongAnalysis makeLongAnalysis()
+{
+    auto a = makeAnalysis();
+    a.bpm = 81.0;
+    a.numBars = 64;
+    a.stepAccent.assign (64 * 16, 0.1f);
+    a.stepLow.assign (64 * 16, 0.05f);
+    a.barLevelDb.assign (64, -20.0f);
+    a.barFeatures.assign (64, {});
+    a.wave.assign (64 * wavePointsPerBar, 0.5f);
+    a.barEnergy.assign (64, 0.4f);
+    a.sections.clear();
+    for (int i = 0; i < 8; ++i)
+    {
+        const bool chorus = i % 2 == 1;
+        for (int b = 0; b < 8; ++b)
+            a.barEnergy[(size_t) (i * 8 + b)] = chorus ? 0.9f : 0.4f;
+        a.sections.push_back ({ i * 8, 8, chorus ? 1 : 0, chorus ? SectionRole::Chorus : SectionRole::Verse,
+                                chorus ? 0.9f : 0.4f, ! chorus, chorus, 0.0f });
+    }
+    return a;
+}
+
 // Qué se toca en un compás: (pieza, semicorchea), sin volumen ni microtiming
 std::set<std::pair<int, int>> barPattern (const Performance& p, int bar)
 {
@@ -51,6 +78,52 @@ bool hasHit (const Performance& p, int piece, double beat, double tolerance)
 {
     return std::any_of (p.hits.begin(), p.hits.end(), [&] (auto& h)
                         { return h.piece == piece && std::abs (h.beat - beat) <= tolerance; });
+}
+
+// Microtiming del bombo y la caja frente a la rejilla de semicorcheas, en ms, medido como en la
+// multipista del #41: desviación típica, correlación entre golpes seguidos de la misma pieza y
+// cuánto se mueve la media cada 10 s (la deriva)
+struct TimingStats { double sd = 0, lag1 = 0, driftSd = 0; };
+
+TimingStats timingStats (const Performance& perf, double bpm)
+{
+    const double msPerBeat = 60000.0 / bpm;
+    std::map<int, std::vector<double>> byPiece;
+    std::map<int, std::pair<double, int>> byWindow;
+    std::vector<double> all;
+    for (auto& h : perf.hits)
+        if (h.piece == kit::Kick || h.piece == kit::Snare)
+        {
+            const double d = (h.beat - std::round (h.beat * 4.0) / 4.0) * msPerBeat;
+            byPiece[h.piece].push_back (d);
+            all.push_back (d);
+            auto& w = byWindow[(int) (h.beat * msPerBeat / 10000.0)];
+            w.first += d;
+            w.second++;
+        }
+    TimingStats t;
+    if (all.size() < 3)
+        return t;
+    const double mean = std::accumulate (all.begin(), all.end(), 0.0) / (double) all.size();
+    for (auto d : all)
+        t.sd += (d - mean) * (d - mean);
+    t.sd = std::sqrt (t.sd / (double) all.size());
+    for (auto& [piece, dev] : byPiece)
+    {
+        const double m = std::accumulate (dev.begin(), dev.end(), 0.0) / (double) dev.size();
+        double var = 0, cov = 0;
+        for (size_t i = 0; i < dev.size(); ++i)
+        {
+            var += (dev[i] - m) * (dev[i] - m);
+            if (i > 0)
+                cov += (dev[i] - m) * (dev[i - 1] - m);
+        }
+        t.lag1 += var > 0 ? cov / var / (double) byPiece.size() : 0.0;
+    }
+    for (auto& [w, sum] : byWindow)
+        t.driftSd += std::pow (sum.first / sum.second - mean, 2.0);
+    t.driftSd = std::sqrt (t.driftSd / (double) byWindow.size());
+    return t;
 }
 } // namespace
 
@@ -250,13 +323,17 @@ public:
             ph.humanize = 0.5f; // microtiming tal cual lo tocó
             auto perf = generator::generate (a, one, ph);
             const double barStart = (p.firstBar + 1) * 4.0;
+            // Respecto al charles del tiempo anterior: la deriva lenta mueve los dos casi igual
             int late = 0;
             for (auto& h : perf.hits)
                 if (h.piece == kit::HatClosed && h.beat >= barStart && h.beat < barStart + 3.9)
                 {
-                    const double inBeat = (h.beat - barStart) - std::floor (h.beat - barStart);
-                    if (inBeat > 0.25) // contratiempo
-                        late += std::abs (inBeat - (0.5 + 30.0 / 480.0)) < 0.02 ? 1 : 0;
+                    const double beat = std::round (h.beat - barStart - 0.5) + barStart;
+                    if (std::abs (h.beat - beat) < 0.25) // en el tiempo
+                        continue;
+                    for (auto& q : perf.hits)
+                        if (q.piece == kit::HatClosed && std::abs (q.beat - beat) < 0.1)
+                            late += std::abs (h.beat - q.beat - (0.5 + 30.0 / 480.0)) < 0.01 ? 1 : 0;
                 }
             expectEquals (late, 4, "los contratiempos llegan tarde como en el groove");
 
@@ -392,6 +469,36 @@ public:
                 if (h.piece == kit::HatClosed && std::abs (h.beat - ((p.firstBar + 3) * 4.0 + 3.5)) < 0.05)
                     phrase = h.openness;
             expectGreaterOrEqual (phrase, 0.5f);
+        }
+
+
+        beginTest ("Humanize: se desvía y deriva como un batería real (#41)");
+        {
+            // Multipista con batería real a 81 BPM: unos 10 ms de desviación típica, correlación entre
+            // golpes de 0,4-0,6 y una media que se mueve unos ±10 ms cada 10 s. A oído, con tanta deriva
+            // se iba con la banda: se queda algo por debajo (sin deriva, la correlación es 0)
+            const auto a81 = makeLongAnalysis();
+            auto ph = p;
+            ph.humanize = 0.5f;
+            TimingStats t;
+            const int seeds = 8;
+            for (uint32_t seed = 1; seed <= (uint32_t) seeds; ++seed)
+            {
+                ph.seed = seed;
+                const auto s = timingStats (generator::generate (a81, lib, ph), a81.bpm);
+                t.sd += s.sd / seeds;
+                t.lag1 += s.lag1 / seeds;
+                t.driftSd += s.driftSd / seeds;
+            }
+            logMessage ("humanize 0.5: " + juce::String (t.sd, 1) + " ms, correlación " + juce::String (t.lag1, 2)
+                        + ", deriva " + juce::String (t.driftSd, 1) + " ms");
+            expect (t.sd > 8.0 && t.sd < 15.0, "desviación típica");
+            expectGreaterThan (t.lag1, 0.15, "golpes seguidos se parecen");
+            expect (t.driftSd > 3.5 && t.driftSd < 8.0, "deriva lenta");
+
+            ph.humanize = 0.0f;
+            const auto q = timingStats (generator::generate (a81, lib, ph), a81.bpm);
+            expectLessThan (q.sd, 0.5, "con humanize 0, cuantizado y sin deriva");
         }
 
         beginTest ("Exportar MIDI");

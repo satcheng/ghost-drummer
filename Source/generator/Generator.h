@@ -12,7 +12,8 @@
 // - Crash al entrar en sección y fill en el último compás, según cada sección.
 // - Un repertorio por tema, como cualquier músico: pocas figuras de fill que se repiten con
 //   variaciones, un adorno de toms que sale pocas veces y el charles que abre y cierra con mesura.
-// - Humanize (microtiming original del batería, escalado) y feel (delante/detrás).
+// - Humanize (microtiming original del batería, escalado, más una deriva lenta de todo el kit)
+//   y feel (delante/detrás).
 // Determinista: misma entrada y misma semilla, misma interpretación.
 namespace generator
 {
@@ -22,7 +23,7 @@ struct Params
     float intensity = 0.5f;   // 0..1, desplaza la energía de todas las secciones
     float complexity = 0.5f;  // 0..1, densidad del groove
     float feelMs = 0.0f;      // negativo: por delante; positivo: por detrás
-    float humanize = 0.5f;    // 0 cuantizado, 0.5 natural, 1 exagerado
+    float humanize = 0.5f;    // 0 cuantizado, 0.5 natural, 1 exagerado (más deriva y azar)
     float followAccents = 0.6f; // 0..1, cuánto sigue el bombo los acentos de la toma
     int firstBar = 0;         // compás de Ableton donde empieza la toma (0 = compás 1)
     uint32_t seed = 1;
