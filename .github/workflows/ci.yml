@@ -1,10 +1,12 @@
-# Compila, pasa los tests y valida el AU en cada PR y en cada push a develop y main.
+# Compila, pasa los tests y los sanitizers una vez por cambio: en su PR a develop.
+# Todo en Linux: cada minuto de macOS gasta 10 veces más cuota de Actions mientras el repo sea privado.
+# El AU y auval solo existen en macOS: se comprueban en local antes de abrir el PR (ver CLAUDE.md).
 name: CI
 
 on:
   pull_request:
-  push:
-    branches: [develop, main]
+    branches: [develop]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,20 +17,28 @@ concurrency:
 
 env:
   JUCE_VERSION: 8.0.15
+  CC: clang
+  CXX: clang++
+  # Lo que pide JUCE en Linux para los módulos que usa el plugin (docs/Linux Dependencies.md de JUCE)
+  LINUX_PACKAGES: >-
+    libasound2-dev libfreetype-dev libfontconfig1-dev
+    libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev
 
 jobs:
   build:
-    name: Build, tests and auval
-    runs-on: macos-15
-    timeout-minutes: 45
+    name: Build and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Linux packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES
       - name: JUCE
         run: git clone --depth 1 --branch "$JUCE_VERSION" https://github.com/juce-framework/JUCE.git ../JUCE
       - name: Build
         run: |
           cmake -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j"$(sysctl -n hw.ncpu)" 2>&1 | tee build.log
+          cmake --build build -j"$(nproc)" 2>&1 | tee build.log
       - name: No warnings in our code
         run: |
           if grep 'warning:' build.log | grep -v '/JUCE/' | grep -v 'jobserver'; then
@@ -38,17 +48,15 @@ jobs:
         run: python3 scripts/check_translations.py
       - name: Tests
         run: ./build/Tests_artefacts/Release/Tests
-      - name: Validate AU
-        run: |
-          killall -9 AudioComponentRegistrar || true
-          auval -v aumu Dgdr Dgvr
 
   sanitizers:
     name: Tests with ASan and UBSan
-    runs-on: macos-15
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Linux packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES libclang-rt-18-dev
       - name: JUCE
         run: git clone --depth 1 --branch "$JUCE_VERSION" https://github.com/juce-framework/JUCE.git ../JUCE
       - name: Build tests
@@ -56,7 +64,7 @@ jobs:
           FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           cmake -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_CXX_FLAGS="$FLAGS" -DCMAKE_EXE_LINKER_FLAGS="$FLAGS"
-          cmake --build build --target Tests -j"$(sysctl -n hw.ncpu)"
+          cmake --build build --target Tests -j"$(nproc)"
       - name: Tests
         env:
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1

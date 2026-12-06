@@ -7,6 +7,7 @@
 //
 // Uso: Render <audio> <bpm> <carpeta salida> [estilo 0-5] [compás en la captura]
 // Con DG_LISTEN=1 la toma entra por el sidechain, como en Ableton, en vez de cargarse como fichero.
+// Con DG_AUDIO_BENCH=1 mide el coste de audio en vez de renderizar (DG_ROOM=0..1: knob Sala).
 // Con DG_MCP_WAIT=<s> se queda abierto esos segundos tras analizar, para probar ghost-drummer-mcp.
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
@@ -207,6 +208,52 @@ int main (int argc, char* argv[])
                   << (s.fill ? ", fill" : "") << (s.crash ? ", crash" : "") << "\n";
     auto perf = proc->getPerformance();
     std::cout << "  " << perf->hits.size() << " golpes\n";
+
+    // Coste de audio como en Ableton: 48 kHz, buffers de 64 a 512, % del tiempo de cada bloque
+    // (media y percentil 99: el bench no va en un hilo de tiempo real) sonando y parado (tras 2 s, cuando se ha apagado la cola). DG_ROOM=0..1: knob Sala
+    if (std::getenv ("DG_AUDIO_BENCH") != nullptr)
+    {
+        if (const char* r = std::getenv ("DG_ROOM"))
+            if (auto* room = proc->params.getParameter ("room"))
+                room->setValueNotifyingHost (juce::String (r).getFloatValue());
+        const double benchRate = 48000.0;
+        for (int size : { 64, 128, 256, 512 })
+        {
+            proc->setPlayConfigDetails (0, 2, benchRate, size);
+            proc->prepareToPlay (benchRate, size);
+            pump (500); // la sala se carga en segundo plano
+            juce::AudioBuffer<float> b (2, size);
+            auto run = [&] (bool playing, double seconds, double skipSeconds)
+            {
+                head.playing = playing;
+                const int blocks = (int) (seconds * benchRate / size), skip = (int) (skipSeconds * benchRate / size);
+                double sum = 0.0;
+                std::vector<double> times;
+                for (int k = 0; k < blocks; ++k)
+                {
+                    head.ppq = k * size / benchRate * bpm / 60.0;
+                    b.clear();
+                    midi.clear();
+                    const auto t = juce::Time::getHighResolutionTicks();
+                    proc->processBlock (b, midi);
+                    const double ms = juce::Time::highResolutionTicksToSeconds (juce::Time::getHighResolutionTicks() - t) * 1000.0;
+                    if (k >= skip)
+                    {
+                        sum += ms;
+                        times.push_back (ms);
+                    }
+                }
+                std::sort (times.begin(), times.end());
+                const double worst = times[(size_t) ((double) times.size() * 0.99)];
+                const double blockMs = size / benchRate * 1000.0;
+                return juce::String (100.0 * sum / (blocks - skip) / blockMs, 2) + " % / " + juce::String (100.0 * worst / blockMs, 1) + " %";
+            };
+            const auto playing = run (true, 60.0, 0.0);
+            const auto stopped = run (false, 20.0, 2.0);
+            std::cout << "  bench " << size << ": sonando " << playing << ", parado " << stopped << std::endl;
+        }
+        return 0;
+    }
 
     // Reproducción simulada desde el compás 1
     juce::AudioFormatManager fm;

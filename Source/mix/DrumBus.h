@@ -7,6 +7,9 @@
 // 3. Compresión de bus suave que pega el kit y la sala.
 // 4. Saturación suave.
 // Se ejecuta en el hilo de audio: los búferes se reservan en prepare.
+// Para gastar poco: la sala va en convolución no uniforme (coste estable con buffers pequeños), no
+// se calcula con el knob a 0 y, tras un rato sin golpes (más que la cola de la sala), el bus no
+// procesa nada. El sonido no cambia.
 class DrumBus
 {
 public:
@@ -31,6 +34,10 @@ public:
         room.reset();
 
         roomBuf.setSize (2, juce::jmax (1, maxBlock));
+        idleAfterSamples = (int) (sampleRate * idleSeconds);
+        silentSamples = 0;
+        idle = false;
+        roomStale = false;
         crushBuf.setSize (2, juce::jmax (1, maxBlock));
     }
 
@@ -40,22 +47,59 @@ public:
         const int n = buffer.getNumSamples();
         if (buffer.getNumChannels() != 2 || n == 0)
             return;
+
+        // Sin golpes durante más que la cola de la sala y la compresión, la salida es silencio:
+        // no se procesa. Al volver, todo arranca limpio (sin restos de lo que sonó antes)
+        if (buffer.getMagnitude (0, n) < silenceLevel)
+        {
+            silentSamples = juce::jmin (silentSamples + n, idleAfterSamples + 1);
+            if (silentSamples > idleAfterSamples)
+            {
+                if (! idle)
+                {
+                    room.reset();
+                    crush.reset();
+                    glue.reset();
+                    idle = true;
+                }
+                buffer.clear();
+                return;
+            }
+        }
+        else
+        {
+            silentSamples = 0;
+            idle = false;
+        }
+
         roomBuf.setSize (2, n, false, false, true);
         crushBuf.setSize (2, n, false, false, true);
-
-        // La sala siempre procesa (su cola tiene que seguir sonando aunque se baje el knob)
         for (int ch = 0; ch < 2; ++ch)
-        {
-            roomBuf.copyFrom (ch, 0, buffer, ch, 0, n);
             crushBuf.copyFrom (ch, 0, buffer, ch, 0, n);
-        }
-        process (room, roomBuf);
         process (crush, crushBuf);
+
+        // Con el knob a 0 la sala no suena (su nivel va por el knob, también el de la cola): no se calcula.
+        // Al volver a subirlo arranca sin la cola de antes
+        const bool roomOn = roomAmount > 0.0f;
+        if (roomOn)
+        {
+            if (roomStale)
+            {
+                room.reset();
+                roomStale = false;
+            }
+            for (int ch = 0; ch < 2; ++ch)
+                roomBuf.copyFrom (ch, 0, buffer, ch, 0, n);
+            process (room, roomBuf);
+        }
+        else
+            roomStale = true;
 
         for (int ch = 0; ch < 2; ++ch)
         {
             buffer.addFrom (ch, 0, crushBuf, ch, 0, n, parallelLevel);
-            buffer.addFrom (ch, 0, roomBuf, ch, 0, n, roomGain * roomAmount);
+            if (roomOn)
+                buffer.addFrom (ch, 0, roomBuf, ch, 0, n, roomGain * roomAmount);
         }
         process (glue, buffer);
 
@@ -123,8 +167,13 @@ private:
     static constexpr float parallelLevel = 0.35f;
     static constexpr float roomGain = 2.5f;  // con el knob al máximo, la cola queda ~11 dB por debajo del golpe
     static constexpr float drive = 1.3f;
+    static constexpr float silenceLevel = 1.0e-6f; // -120 dBFS
+    static constexpr double idleSeconds = 1.2;     // cola de la sala (0,77 s) y release de la compresión, con margen
 
     juce::dsp::Compressor<float> glue, crush;
-    juce::dsp::Convolution room;
+    // Cabeza en trozos del tamaño del bloque y cola en trozos de 1024: mismo resultado, menos coste con buffers pequeños
+    juce::dsp::Convolution room { juce::dsp::Convolution::NonUniform { 1024 } };
+    int idleAfterSamples = 0, silentSamples = 0;
+    bool idle = false, roomStale = false;
     juce::AudioBuffer<float> roomBuf, crushBuf;
 };

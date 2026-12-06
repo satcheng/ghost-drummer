@@ -76,6 +76,48 @@ void DrummerEditor::DragMidiButton::mouseUp (const juce::MouseEvent&)
     dragging = false;
 }
 
+void DrummerEditor::CopyCommandButton::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    if (isMouseOver())
+    {
+        g.setColour (theme::button);
+        g.fillEllipse (r.reduced (1.0f));
+    }
+    // Dos hojas: la de detrás asoma por arriba y a la izquierda
+    const auto icon = r.withSizeKeepingCentre (12.0f, 14.0f);
+    const float x = icon.getX(), y = icon.getY();
+    juce::Path back;
+    back.startNewSubPath (x, y + 10.0f);
+    back.lineTo (x, y + 1.5f);
+    back.quadraticTo (x, y, x + 1.5f, y);
+    back.lineTo (x + 8.0f, y);
+    juce::Path front;
+    front.addRoundedRectangle (x + 3.0f, y + 3.0f, 9.0f, 11.0f, 1.5f);
+    g.setColour (isMouseOver() ? theme::text : theme::muted);
+    const juce::PathStrokeType stroke (1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded);
+    g.strokePath (back, stroke);
+    g.strokePath (front, stroke);
+}
+
+void DrummerEditor::CopyCommandButton::mouseUp (const juce::MouseEvent& e)
+{
+    if (! getLocalBounds().contains (e.getPosition()))
+        return;
+    juce::SystemClipboard::copyTextToClipboard (connectCommand());
+    editor.showMessage (i18n::tr ("Command copied: paste it in your agent's chat"), 120);
+}
+
+juce::String DrummerEditor::connectCommand()
+{
+    // El instalador deja el puente para todos los usuarios; compilado a mano, va en la carpeta del usuario
+    const juce::File shared ("/Library/Application Support/Ghost Drummer/bin/ghost-drummer-mcp");
+    const auto own = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                         .getChildFile ("Application Support/Ghost Drummer/bin/ghost-drummer-mcp");
+    const auto& bridge = shared.existsAsFile() || ! own.existsAsFile() ? shared : own;
+    return "claude mcp add --scope user ghost-drummer -- \"" + bridge.getFullPathName() + "\"";
+}
+
 // ---------------------------------------------------------------------------
 DrummerEditor::DrummerEditor (DrummerProcessor& p)
     : AudioProcessorEditor (p), proc (p)
@@ -85,6 +127,10 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
 
     addAndMakeVisible (dragButton);
     dragButton.setTitle (i18n::tr ("Drag MIDI to Ableton"));
+    addChildComponent (copyButton);
+    copyButton.setTitle (i18n::tr ("Copy the command to connect Claude Code"));
+    agentWasConnected = proc.isAgentConnected();
+    copyButton.setVisible (! agentWasConnected);
 
     for (auto* l : { &fileLabel, &infoLabel })
         addAndMakeVisible (l);
@@ -196,6 +242,8 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.setColour (connected ? theme::text : theme::muted);
     g.drawText (connected ? i18n::tr ("Agent connected") : ready ? i18n::tr ("No agent connected") : i18n::tr ("MCP unavailable"),
                 agent.removeFromLeft (200), juce::Justification::centredLeft);
+    if (copyButton.isVisible())
+        agent.removeFromRight (copyButton.getWidth() + 8);
     const auto& note = proc.getAgentNote();
     if (note.text.isNotEmpty())
     {
@@ -207,7 +255,7 @@ void DrummerEditor::paint (juce::Graphics& g)
     }
     g.setColour (theme::muted);
     g.drawText (connected ? i18n::tr ("Style, intensity, fills and everything else are changed from the conversation.")
-                          : i18n::tr ("Connect it with the MCP server: ghost-drummer-mcp"),
+                          : i18n::tr ("Copy the command to connect Claude Code"),
                 agent, juce::Justification::centredRight, true);
 }
 
@@ -225,6 +273,7 @@ void DrummerEditor::resized()
 
     // Agente, abajo
     agentPanel = r.removeFromBottom (56);
+    copyButton.setBounds (agentPanel.reduced (16, 0).removeFromRight (32).withSizeKeepingCentre (32, 32));
     r.removeFromBottom (16);
 
     // Canción
@@ -301,6 +350,7 @@ void DrummerEditor::timerCallback()
     if (const bool connected = proc.isAgentConnected(); connected != agentWasConnected)
     {
         agentWasConnected = connected;
+        copyButton.setVisible (! connected);
         repaint (agentPanel);
     }
 

@@ -35,6 +35,20 @@ private:
         bool dragging = false;
     };
 
+    // Botón con el icono de copiar: copia el comando que conecta Claude Code con el batería
+    struct CopyCommandButton : juce::Component
+    {
+        explicit CopyCommandButton (DrummerEditor& e) : editor (e) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
+        void paint (juce::Graphics&) override;
+        void mouseUp (const juce::MouseEvent&) override;
+        void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+        void mouseExit (const juce::MouseEvent&) override { repaint(); }
+        DrummerEditor& editor;
+    };
+
+    // `claude mcp add ...` con la ruta del puente instalado
+    static juce::String connectCommand();
+
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void refreshSong();
@@ -45,6 +59,7 @@ private:
     theme::LookAndFeel lnf;
 
     DragMidiButton dragButton { *this };
+    CopyCommandButton copyButton { *this };
     juce::Label fileLabel, infoLabel;
     SongView songView;
 

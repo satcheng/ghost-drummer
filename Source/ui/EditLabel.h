@@ -15,6 +15,8 @@ inline juce::String editLabel (const Edit& e)
         case EditAction::Crash:       return i18n::tr ("Crash");
         case EditAction::Fill:        return i18n::tr ("Fill");
         case EditAction::Dynamics:    return e.amount >= 0.0f ? i18n::tr ("Louder") : i18n::tr ("Softer");
+        case EditAction::CountIn:     return i18n::tr ("Count-in");
+        case EditAction::LeadIn:      return i18n::tr ("Lead-in");
         default:                      return {};
     }
 }
