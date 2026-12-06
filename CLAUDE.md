@@ -21,6 +21,8 @@ Comandos:
 
 Antes de dar algo por terminado: compila sin avisos, pasan los tests y pasa `auval`.
 
+CI (`.github/workflows/ci.yml`): una sola ejecución por cambio, en su PR a `develop`. No corre al fusionar ni en el PR de `develop` a `main`. Los sanitizers se lanzan a mano (Actions → CI → Run workflow). Mientras el repo sea privado, cada minuto de macOS gasta cuota de Actions (10 veces lo que uno de Linux): antes de añadir trabajos o disparadores, calcular lo que cuestan y preguntar.
+
 Notas:
 - Repo público: README, CREDITS e interfaz en inglés para que lo use cualquiera; este CLAUDE.md y los comentarios siguen en español.
 - Textos de la interfaz: en inglés con `i18n::tr (...)` y su traducción en `Source/i18n/Spanish.cpp`. `scripts/check_translations.py` (también en la CI) avisa si falta alguna. Lo que lee un agente (`describeSong`, errores de los controles) va en inglés y sin traducir.

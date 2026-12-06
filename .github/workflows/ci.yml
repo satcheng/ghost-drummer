@@ -1,10 +1,13 @@
-# Compila, pasa los tests y valida el AU en cada PR y en cada push a develop y main.
+# Compila, pasa los tests y valida el AU una vez por cambio: en su PR a develop.
+# No se repite al fusionar ni en el PR de develop a main, porque mientras el repo sea privado
+# cada minuto de macOS gasta cuota de Actions (10 veces lo que uno de Linux).
+# Los sanitizers se lanzan a mano (Actions → CI → Run workflow) cuando se tocan audio o memoria.
 name: CI
 
 on:
   pull_request:
-  push:
-    branches: [develop, main]
+    branches: [develop]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -45,6 +48,7 @@ jobs:
 
   sanitizers:
     name: Tests with ASan and UBSan
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
