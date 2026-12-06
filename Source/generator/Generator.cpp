@@ -380,6 +380,18 @@ void applyEdits (Performance& perf, const SongAnalysis& a, const Params& p, Repe
                     perf.hits.push_back ({ start + (h.offset - firstTick) / (double) ticksPerBeat, h.piece, h.velocity / 127.0f });
                 break;
             }
+            case EditAction::CountIn:
+            {
+                // Cuenta con el pie: charles pisado en cada tiempo, cada vez algo más fuerte
+                keepOnly (from, to, [] (int) { return false; });
+                const double first = std::ceil (from - 1.0e-9);
+                const int count = juce::jmax (1, (int) std::ceil (to - first - 1.0e-9));
+                for (int k = 0; k < count; ++k)
+                    perf.hits.push_back ({ first + k, kit::HatPedal, 0.5f + 0.3f * (float) k / (float) juce::jmax (1, count - 1) });
+                break;
+            }
+            case EditAction::LeadIn: // lo toca el generador en su sitio
+                break;
             case EditAction::Dynamics:
                 for (auto& h : perf.hits)
                     if (inside (h, from, to))
@@ -513,6 +525,15 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
     float hatBase = 0.2f;
     const int steps = a.stepsPerBar();
 
+    // Compases de entrada que pidió el músico (lead_in): el batería toca aunque la toma calle,
+    // como cuando arranca antes que la banda
+    std::vector<bool> leadIn ((size_t) a.numBars, false);
+    for (auto& e : a.edits)
+        if (e.action == EditAction::LeadIn)
+            for (int b = juce::jmax (0, (int) std::floor (e.fromBeat / a.beatsPerBar));
+                 b < juce::jmin (a.numBars, (int) std::ceil (e.toBeat / a.beatsPerBar - 1.0e-9)); ++b)
+                leadIn[(size_t) b] = true;
+
     for (size_t si = 0; si < a.sections.size(); ++si)
     {
         const auto& s = a.sections[si];
@@ -529,7 +550,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         enum class Mode { Tacet, Light, Full };
         const bool intro = s.role == SectionRole::Intro;
         const bool isBreak = s.role == SectionRole::Break;
-        const Mode mode = isBreak ? (s.intensityOffset > 0.0f ? Mode::Light : Mode::Tacet)
+        const Mode sectionMode = isBreak ? (s.intensityOffset > 0.0f ? Mode::Light : Mode::Tacet)
                         : (intro && level < 0.3f) ? Mode::Tacet
                         : (level < 0.3f || (intro && level < 0.45f)) ? Mode::Light
                         : Mode::Full;
@@ -540,7 +561,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         PerformedSection info;
         info.firstBar = p.firstBar + s.firstBar;
         info.numBars = s.numBars;
-        info.grooveName = mode == Mode::Tacet ? "tacet" : mode == Mode::Light ? g.name + " (light)" : g.name;
+        info.grooveName = sectionMode == Mode::Tacet ? "tacet" : sectionMode == Mode::Light ? g.name + " (light)" : g.name;
 
         const auto followSteps = sectionKickAccents (a, s, p.followAccents);
         const auto feelRef = feelReference (g);
@@ -548,8 +569,13 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         for (int i = 0; i < s.numBars; ++i)
         {
             const int bar = s.firstBar + i;
-            if (a.isSilentBar (bar))
+            const bool entry = leadIn[(size_t) bar];
+            if (a.isSilentBar (bar) && ! entry)
                 continue;
+            // En la entrada, la versión ligera del groove que viene (o el completo si ya tocaba así)
+            const Mode mode = entry && sectionMode != Mode::Full ? Mode::Light : sectionMode;
+            // Último compás de la entrada: anacrusa de un tiempo hacia la banda
+            const bool entryEnd = entry && (bar + 1 >= a.numBars || ! leadIn[(size_t) bar + 1]);
 
             // Un batería mantiene su patrón: el de manual, o dos compases del groove en bucle
             std::vector<groove::Hit> hits;
@@ -599,8 +625,17 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
 
             // Fill en el último compás, según la transición:
             // sube la energía -> 2 tiempos (4 si sube mucho y se pide complejidad); baja -> remate de 1 tiempo o nada
-            const bool fillBar = s.fill && i == s.numBars - 1 && ! isLast && ! nextStartsSilent;
-            if (fillBar)
+            const bool fillBar = (s.fill && i == s.numBars - 1 && ! isLast && ! nextStartsSilent) || (entryEnd && bar + 1 < a.numBars);
+            if (fillBar && entryEnd && ! (i == s.numBars - 1 && ! isLast))
+            {
+                // La entrada acaba dentro de la sección: la banda entra en el compás siguiente
+                const int subdivision = p.style == groove::Shuffle ? 3 : (a.bpm > 150.0 || p.complexity < 0.25f) ? 2 : 4;
+                const int from = 3 * ticksPerBeat - stepTicks / 4;
+                hits.erase (std::remove_if (hits.begin(), hits.end(), [&] (auto& h) { return h.offset >= from; }), hits.end());
+                fillHits = makeFill (1, subdivision, juce::jmax (0.45f, level), false, repertoire.fill (1, subdivision, 0));
+                info.hasFill = true;
+            }
+            else if (fillBar)
             {
                 const auto& next = a.sections[si + 1];
                 const float rise = next.energy - s.energy;
@@ -611,6 +646,8 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                     fillBeats = juce::jmax (fillBeats, 2); // al estribillo se entra con un fill
                 if (mode != Mode::Full)
                     fillBeats = juce::jmin (fillBeats, 1); // anacrusa o remate corto
+                if (entryEnd)
+                    fillBeats = juce::jmax (fillBeats, 1); // la entrada siempre acaba en anacrusa
                 if (fillBeats > 0)
                 {
                     const int subdivision = p.style == groove::Shuffle ? 3 : (a.bpm > 150.0 || p.complexity < 0.25f) ? 2 : 4;
