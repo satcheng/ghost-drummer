@@ -32,6 +32,19 @@ void noSigPipe (int fd)
     juce::ignoreUnused (fd);
    #endif
 }
+// El proceso al otro lado del socket es del mismo usuario que el plugin
+bool peerIsSameUser (int fd)
+{
+   #if defined (SO_PEERCRED)
+    ucred cred {}; // Linux
+    socklen_t len = sizeof (cred);
+    return ::getsockopt (fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) == 0 && cred.uid == ::getuid();
+   #else
+    uid_t uid = 0; // macOS y BSD
+    gid_t gid = 0;
+    return ::getpeereid (fd, &uid, &gid) == 0 && uid == ::getuid();
+   #endif
+}
 } // namespace
 
 juce::File socketDirectory()
@@ -81,9 +94,7 @@ void Server::run()
         const int client = ::accept (fd, nullptr, nullptr);
         if (client < 0)
             continue;
-        uid_t uid = 0;
-        gid_t gid = 0;
-        if (::getpeereid (client, &uid, &gid) == 0 && uid == ::getuid()) // solo procesos de este usuario
+        if (peerIsSameUser (client)) // solo procesos de este usuario
         {
             noSigPipe (client);
             connected = true;
@@ -155,7 +166,13 @@ bool writeLine (int fd, const juce::String& line)
     size_t sent = 0;
     while (sent < data.size())
     {
-        const auto n = ::write (fd, data.data() + sent, data.size() - sent);
+        // MSG_NOSIGNAL: en Linux no existe SO_NOSIGPIPE, y sin esto escribir en un socket que el
+        // otro lado ya ha cerrado mata el proceso con SIGPIPE en vez de devolver un error
+       #ifdef MSG_NOSIGNAL
+        const auto n = ::send (fd, data.data() + sent, data.size() - sent, MSG_NOSIGNAL);
+       #else
+        const auto n = ::send (fd, data.data() + sent, data.size() - sent, 0);
+       #endif
         if (n < 0 && errno == EINTR)
             continue;
         if (n <= 0)

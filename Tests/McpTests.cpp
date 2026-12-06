@@ -1,5 +1,6 @@
 #include "mcp/McpServer.h"
 #include "mcp/LocalSocket.h"
+#include <sys/socket.h>
 #include <unistd.h>
 
 namespace
@@ -204,6 +205,16 @@ public:
                 ::close (big);
             }
             expect (! file.exists(), "al cerrar se borra el socket");
+        }
+
+        beginTest ("Por el socket: escribir cuando el otro lado ya cerró da error, no tumba el proceso");
+        {
+            // En Linux, sin MSG_NOSIGNAL esto mata el proceso con SIGPIPE (pasa si el agente se va a mitad)
+            int pair[2] = { -1, -1 };
+            expect (::socketpair (AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+            ::close (pair[1]);
+            expect (! mcp::writeLine (pair[0], R"({"jsonrpc":"2.0","id":1,"result":{}})"));
+            ::close (pair[0]);
         }
     }
 };
