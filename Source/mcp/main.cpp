@@ -1,9 +1,9 @@
-// ghost-drummer-mcp: servidor MCP por stdio para controlar Ghost Drummer desde un agente (Claude
-// Code, Claude Desktop o cualquier cliente MCP). Pasa cada mensaje al plugin abierto en Ableton por
+// ghost-drummer-mcp: servidor MCP por stdio para controlar Ghost Drummer desde cualquier
+// agente o cliente MCP. Pasa cada mensaje al plugin abierto en Ableton por
 // su socket local; si no hay ninguno abierto, contesta él mismo y las herramientas dicen que hay que
 // abrir el plugin.
 //
-// Uso en Claude Code:  claude mcp add ghost-drummer -- /ruta/a/ghost-drummer-mcp
+// Se registra en el agente como servidor stdio sin argumentos (ver README).
 #include "McpServer.h"
 #include "LocalSocket.h"
 #include <iostream>

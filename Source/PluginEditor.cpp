@@ -22,13 +22,13 @@ void DrummerEditor::DragMidiButton::paint (juce::Graphics& g)
     if (ready)
     {
         g.setColour (isMouseOver() ? theme::accent.brighter (0.1f) : theme::accent);
-        g.fillRoundedRectangle (r, 8.0f);
+        g.fillRoundedRectangle (r, theme::radius);
         c = theme::onAccent;
     }
     else
     {
         juce::Path border;
-        border.addRoundedRectangle (r, 8.0f);
+        border.addRoundedRectangle (r, theme::radius);
         juce::Path dashed;
         const float dashes[] { 5.0f, 3.0f };
         juce::PathStrokeType (1.2f).createDashedStroke (dashed, border, dashes, 2);
@@ -76,7 +76,7 @@ void DrummerEditor::DragMidiButton::mouseUp (const juce::MouseEvent&)
     dragging = false;
 }
 
-void DrummerEditor::CopyCommandButton::paint (juce::Graphics& g)
+void DrummerEditor::CopyConnectButton::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
     if (isMouseOver())
@@ -100,22 +100,24 @@ void DrummerEditor::CopyCommandButton::paint (juce::Graphics& g)
     g.strokePath (front, stroke);
 }
 
-void DrummerEditor::CopyCommandButton::mouseUp (const juce::MouseEvent& e)
+void DrummerEditor::CopyConnectButton::mouseUp (const juce::MouseEvent& e)
 {
     if (! getLocalBounds().contains (e.getPosition()))
         return;
-    juce::SystemClipboard::copyTextToClipboard (connectCommand());
-    editor.showMessage (i18n::tr ("Command copied: paste it in your agent's chat"), 120);
+    juce::SystemClipboard::copyTextToClipboard (connectRequest());
+    editor.showMessage (i18n::tr ("Copied: paste it in your agent's chat"), 120);
 }
 
-juce::String DrummerEditor::connectCommand()
+juce::String DrummerEditor::connectRequest()
 {
     // El instalador deja el puente para todos los usuarios; compilado a mano, va en la carpeta del usuario
     const juce::File shared ("/Library/Application Support/Ghost Drummer/bin/ghost-drummer-mcp");
     const auto own = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                          .getChildFile ("Application Support/Ghost Drummer/bin/ghost-drummer-mcp");
     const auto& bridge = shared.existsAsFile() || ! own.existsAsFile() ? shared : own;
-    return "claude mcp add --scope user ghost-drummer -- \"" + bridge.getFullPathName() + "\"";
+    // Va en inglés, como todo lo que lee un agente
+    return "Add a local MCP server (stdio) named \"ghost-drummer\" for the current user. Its command is: \""
+           + bridge.getFullPathName() + "\" (no arguments).";
 }
 
 // ---------------------------------------------------------------------------
@@ -128,14 +130,18 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
     addAndMakeVisible (dragButton);
     dragButton.setTitle (i18n::tr ("Drag MIDI to Ableton"));
     addChildComponent (copyButton);
-    copyButton.setTitle (i18n::tr ("Copy the command to connect Claude Code"));
+    copyButton.setTitle (i18n::tr ("Copy what your agent needs to connect"));
     agentWasConnected = proc.isAgentConnected();
     copyButton.setVisible (! agentWasConnected);
+
+    addAndMakeVisible (listenButton);
+    listenButton.onClick = [this] { proc.setListenEnabled (! proc.isListenEnabled()); };
+    updateListenButton();
 
     for (auto* l : { &fileLabel, &infoLabel })
         addAndMakeVisible (l);
     styleLabel (fileLabel, theme::title (15.0f), theme::text);
-    styleLabel (infoLabel, theme::body (13.0f), theme::muted);
+    styleLabel (infoLabel, theme::mono (12.0f), theme::muted);
 
     addAndMakeVisible (songView);
     songView.setTitle (i18n::tr ("Song"));
@@ -164,30 +170,18 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.fillAll (theme::background);
 
     // Logo y título
-    auto logo = juce::Rectangle<float> (20.0f, 26.0f, 36.0f, 36.0f);
-    g.setColour (theme::accent);
-    g.drawEllipse (logo.reduced (1.0f), 2.0f);
-    juce::Path drum;
-    auto d = logo.reduced (10.0f);
-    drum.addCentredArc (d.getCentreX(), d.getY() + 3.0f, d.getWidth() / 2, 3.0f, 0.0f, 0.0f, juce::MathConstants<float>::twoPi, true);
-    drum.startNewSubPath (d.getX(), d.getY() + 3.0f);
-    drum.lineTo (d.getX(), d.getBottom() - 3.0f);
-    drum.addCentredArc (d.getCentreX(), d.getBottom() - 3.0f, d.getWidth() / 2, 3.0f, 0.0f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, false);
-    drum.lineTo (d.getRight(), d.getY() + 3.0f);
-    g.strokePath (drum, juce::PathStrokeType (1.6f));
+    theme::drawGhost (g, { 20.0f, 24.0f, 36.0f, 40.0f });
 
     g.setColour (theme::text);
     g.setFont (theme::title (20.0f));
-    g.drawText ("Ghost Drummer", 68, 24, 240, 24, juce::Justification::centredLeft);
+    g.drawText ("Ghost Drummer", 68, 24, 200, 24, juce::Justification::centredLeft);
     g.setColour (theme::muted);
-    g.setFont (theme::body (12.0f));
-    g.drawText (i18n::tr ("Kit: DRSKit") + juce::String::fromUTF8 (" \xc2\xb7 ") + i18n::tr ("12 pieces"), 68, 46, 240, 18, juce::Justification::centredLeft);
+    g.setFont (theme::mono (11.0f));
+    g.drawText (i18n::tr ("Kit: DRSKit") + juce::String::fromUTF8 (" \xc2\xb7 ") + i18n::tr ("12 pieces"), 68, 48, 200, 16, juce::Justification::centredLeft);
 
     // Estado: qué está haciendo el batería
     g.setColour (theme::panel);
-    g.fillRoundedRectangle (statusPill.toFloat(), 8.0f);
-    g.setColour (theme::border);
-    g.drawRoundedRectangle (statusPill.toFloat().reduced (0.5f), 8.0f, 1.0f);
+    g.fillRoundedRectangle (statusPill.toFloat(), theme::radius);
     const auto st = proc.getStatus();
     const bool listening = proc.isListening();
     const auto dot = st == DrummerProcessor::Status::Error ? theme::danger
@@ -198,20 +192,16 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.fillEllipse (pill.removeFromLeft (8).withSizeKeepingCentre (8, 8).toFloat());
     pill.removeFromLeft (10);
     g.setColour (st == DrummerProcessor::Status::Error ? theme::danger : listening ? theme::text : theme::muted);
-    g.setFont (theme::body (13.0f));
+    g.setFont (theme::mono (12.0f));
     const auto text = transientTicks > 0 ? transientMessage
                     : st == DrummerProcessor::Status::Analysing || st == DrummerProcessor::Status::Error ? proc.getStatusText()
                     : lastHostStatus; // se calcula en el timer: hostStatus() consume el pico del sidechain
-    g.drawFittedText (text, pill, juce::Justification::centredLeft, 1, 1.0f);
+    g.drawFittedText (text, pill, juce::Justification::centredLeft, 2, 1.0f);
 
-    // Paneles
-    for (auto r : { songPanel, agentPanel })
-    {
-        g.setColour (theme::panel);
-        g.fillRoundedRectangle (r.toFloat(), 12.0f);
-        g.setColour (theme::border);
-        g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 12.0f, 1.0f);
-    }
+    // Superficies continuas: la canción y el pie se separan sin tarjetas anidadas.
+    g.setColour (theme::border);
+    g.fillRect (songPanel.getX(), songPanel.getY(), songPanel.getWidth(), 1);
+    g.fillRect (agentPanel.getX(), agentPanel.getY(), agentPanel.getWidth(), 1);
 
     // Leyenda del panel de canción
     if (proc.getAnalysis().isValid())
@@ -238,7 +228,7 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.setColour (connected ? theme::teal : ready ? theme::muted : theme::danger);
     g.fillEllipse (agent.removeFromLeft (8).withSizeKeepingCentre (8, 8).toFloat());
     agent.removeFromLeft (10);
-    g.setFont (theme::body (13.0f));
+    g.setFont (theme::mono (12.0f));
     g.setColour (connected ? theme::text : theme::muted);
     g.drawText (connected ? i18n::tr ("Agent connected") : ready ? i18n::tr ("No agent connected") : i18n::tr ("MCP unavailable"),
                 agent.removeFromLeft (200), juce::Justification::centredLeft);
@@ -250,13 +240,14 @@ void DrummerEditor::paint (juce::Graphics& g)
         // Lo último que ha cambiado el agente
         g.setColour (theme::accent);
         g.setFont (theme::strong (13.0f));
-        g.drawText (i18n::tr ("Last change: %1", note.text), agent, juce::Justification::centredRight, true);
+        g.drawFittedText (i18n::tr ("Last change: %1", note.text), agent.reduced (0, 8), juce::Justification::centredRight, 2, 1.0f);
         return;
     }
     g.setColour (theme::muted);
-    g.drawText (connected ? i18n::tr ("Style, intensity, fills and everything else are changed from the conversation.")
-                          : i18n::tr ("Copy the command to connect Claude Code"),
-                agent, juce::Justification::centredRight, true);
+    g.setFont (theme::body (13.0f));
+    g.drawFittedText (connected ? i18n::tr ("Style, intensity, fills and everything else are changed from the conversation.")
+                                : i18n::tr ("Copy what your agent needs to connect"),
+                      agent.reduced (0, 8), juce::Justification::centredRight, 2, 1.0f);
 }
 
 void DrummerEditor::resized()
@@ -265,8 +256,10 @@ void DrummerEditor::resized()
 
     // Cabecera: título | estado | arrastrar MIDI
     auto header = r.removeFromTop (48);
-    header.removeFromLeft (290);
+    header.removeFromLeft (260);
     dragButton.setBounds (header.removeFromRight (220).withSizeKeepingCentre (220, 40));
+    header.removeFromRight (12);
+    listenButton.setBounds (header.removeFromRight (150).withSizeKeepingCentre (150, 40));
     header.removeFromRight (12);
     statusPill = header.withSizeKeepingCentre (header.getWidth(), 40);
     r.removeFromTop (16);
@@ -280,8 +273,8 @@ void DrummerEditor::resized()
     songPanel = r;
     auto song = songPanel.reduced (16);
     auto songHeader = song.removeFromTop (26);
-    fileLabel.setBounds (songHeader.removeFromLeft (220));
-    infoLabel.setBounds (songHeader.removeFromLeft (juce::jmax (0, songHeader.getWidth() - 270)));
+    fileLabel.setBounds (songHeader.removeFromLeft (160));
+    infoLabel.setBounds (songHeader.removeFromLeft (juce::jmax (0, songHeader.getWidth() - 252)));
     song.removeFromTop (12);
     songView.setBounds (song);
 }
@@ -299,8 +292,15 @@ void DrummerEditor::showMessage (const juce::String& text, int ticks)
     repaint (statusPill);
 }
 
+void DrummerEditor::updateListenButton()
+{
+    const bool on = proc.isListenEnabled();
+    listenButton.setButtonText (on ? i18n::tr ("Pause listening") : i18n::tr ("Resume listening"));
+}
+
 void DrummerEditor::refreshSong()
 {
+    updateListenButton();
     const auto& a = proc.getAnalysis();
     const auto st = proc.getStatus();
 
@@ -308,7 +308,7 @@ void DrummerEditor::refreshSong()
                                   ? i18n::tr ("Analysing the take...")
                                   : i18n::tr ("In this plugin's Sidechain, pick the track with your take and play the song from bar 1.") + "\n"
                                         + i18n::tr ("When you stop, the drummer plays along."));
-    songView.setSong (a.isValid() ? &a : nullptr, proc.getPerformance(), -1);
+    songView.setSong (a.isValid() ? &a : nullptr, proc.getPerformance());
 
     if (a.isValid())
     {
@@ -367,6 +367,8 @@ juce::String DrummerEditor::hostStatus() const
     const auto& h = proc.host;
     if (! h.known.load())
         return i18n::tr ("No DAW transport \xc2\xb7 120 BPM");
+    if (! proc.isListenEnabled())
+        return i18n::tr ("Listening paused: the drums stay as they are");
     if (h.playing.load() && ! proc.isListening() && ! proc.getAnalysis().isValid())
     {
         // Sonando pero sin escuchar: dice por qué, para poder arreglarlo desde Ableton

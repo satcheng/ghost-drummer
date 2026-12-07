@@ -23,15 +23,24 @@ Tested in Ableton Live on macOS. It is a standard VST3/AU instrument with a side
 The panel only shows information: what the drummer is doing, the song it heard and the agent connection. Everything you change (style, intensity, feel, fills, crashes...) is asked for in a conversation with an AI agent through MCP (see below). The settings are also plugin parameters, so Ableton can automate them.
 
 ## Talk to it from an agent (MCP)
-The panel only shows information; you change the drums in a conversation. **`ghost-drummer-mcp`** is a small MCP server that comes with the installer. Register it in your agent, for example in Claude Code:
+The panel only shows information; you change the drums in a conversation. **`ghost-drummer-mcp`** is a small MCP server (stdio, no arguments) that comes with the installer, so it works with any agent or client that supports MCP:
 
-```sh
-claude mcp add --scope user ghost-drummer -- "/Library/Application Support/Ghost Drummer/bin/ghost-drummer-mcp"
+```
+/Library/Application Support/Ghost Drummer/bin/ghost-drummer-mcp
 ```
 
 If you built the project yourself, it is in your user folder instead: `~/Library/Application Support/Ghost Drummer/bin/ghost-drummer-mcp`.
 
-or in any MCP client's config as a stdio server with that command. Then ask things like *"calmer in the bridge"*, *"no fill before the last chorus"* or *"try it funkier"*.
+The easiest way: press the copy icon in the plugin's **Agent** panel and paste the text into your agent's chat. It asks the agent to register the server with the right path. To do it by hand:
+
+| Agent | How |
+|---|---|
+| Claude Code | `claude mcp add --scope user ghost-drummer -- "<path>"` |
+| Codex | `codex mcp add ghost-drummer -- "<path>"` |
+| Gemini CLI | `gemini mcp add --scope user ghost-drummer "<path>"` |
+| Cursor, Claude Desktop and other clients with a JSON config | add `"ghost-drummer": { "command": "<path>" }` under `mcpServers` |
+
+Then ask things like *"calmer in the bridge"*, *"no fill before the last chorus"* or *"try it funkier"*.
 
 The song structure is detected automatically as a first guess, but that kind of detection always fails on some songs. Telling it is optional: correct just one part (*"the chorus starts at 0:45"*, `set_part`) and the rest stays as detected, or describe the whole song (*"4-bar intro, verse until 20, chorus from 21..."*, `set_structure`). Either way the drummer plays to it: the verse is held back (side stick when it's quiet), the chorus opens up with a crash and a fill into it, the pre-chorus builds.
 
@@ -85,7 +94,7 @@ build-tools/GrooveBuilder_artefacts/Release/GrooveBuilder tools/data/gmd/groove 
 `scripts/package.sh` builds `dist/Ghost-Drummer-<version>.pkg` (universal: VST3, AU and `ghost-drummer-mcp`). For macOS to open it on other machines it has to be signed and notarized with an Apple Developer account (see the variables at the top of the script).
 
 ## Roadmap
-- [x] MCP server: control the drummer from Claude, a terminal or any MCP client
+- [x] MCP server: control the drummer from any AI agent or MCP client
 - [x] Listen to the song from Ableton through a sidechain, without exporting
 - [ ] Drummer personas ("play like…")
 - [ ] Windows (VST3)

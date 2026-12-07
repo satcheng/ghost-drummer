@@ -76,6 +76,10 @@ public:
     bool isAgentConnected() const { return mcpServer != nullptr && mcpServer->isConnected(); }
     bool isListening() const;   // sonando y con algo nuevo sin analizar
     void analyseListened();     // analiza ya lo escuchado (sin esperar a que pare)
+    // Escucha en pausa: no graba el sidechain ni vuelve a analizar, así la batería no cambia al
+    // exportar o grabarla en otra pista. Se guarda con el proyecto.
+    bool isListenEnabled() const { return listenEnabled.load(); }
+    void setListenEnabled (bool on);
     Status getStatus() const { return status; }
     juce::String getStatusText() const { return statusText; }
     juce::File getAudioFile() const { return audioFile; }
@@ -178,6 +182,7 @@ private:
     double analysedSeconds = 0.0;
     bool hasNewMaterial() const;
     bool wasPlaying = false;
+    std::atomic<bool> listenEnabled { true }; // lo lee el hilo de audio
 
     AgentNote agentNote;
     void noteAgent (const juce::String& text, double fromBar = -1.0, double toBar = -1.0);
