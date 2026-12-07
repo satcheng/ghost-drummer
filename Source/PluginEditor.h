@@ -61,6 +61,8 @@ private:
 
     DragMidiButton dragButton { *this };
     CopyConnectButton copyButton { *this };
+    juce::TextButton listenButton;
+    void updateListenButton();
     juce::Label fileLabel, infoLabel;
     SongView songView;
 

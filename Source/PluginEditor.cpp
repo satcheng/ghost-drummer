@@ -134,6 +134,10 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
     agentWasConnected = proc.isAgentConnected();
     copyButton.setVisible (! agentWasConnected);
 
+    addAndMakeVisible (listenButton);
+    listenButton.onClick = [this] { proc.setListenEnabled (! proc.isListenEnabled()); };
+    updateListenButton();
+
     for (auto* l : { &fileLabel, &infoLabel })
         addAndMakeVisible (l);
     styleLabel (fileLabel, theme::title (15.0f), theme::text);
@@ -255,6 +259,8 @@ void DrummerEditor::resized()
     header.removeFromLeft (260);
     dragButton.setBounds (header.removeFromRight (220).withSizeKeepingCentre (220, 40));
     header.removeFromRight (12);
+    listenButton.setBounds (header.removeFromRight (150).withSizeKeepingCentre (150, 40));
+    header.removeFromRight (12);
     statusPill = header.withSizeKeepingCentre (header.getWidth(), 40);
     r.removeFromTop (16);
 
@@ -286,8 +292,15 @@ void DrummerEditor::showMessage (const juce::String& text, int ticks)
     repaint (statusPill);
 }
 
+void DrummerEditor::updateListenButton()
+{
+    const bool on = proc.isListenEnabled();
+    listenButton.setButtonText (on ? i18n::tr ("Pause listening") : i18n::tr ("Resume listening"));
+}
+
 void DrummerEditor::refreshSong()
 {
+    updateListenButton();
     const auto& a = proc.getAnalysis();
     const auto st = proc.getStatus();
 
@@ -354,6 +367,8 @@ juce::String DrummerEditor::hostStatus() const
     const auto& h = proc.host;
     if (! h.known.load())
         return i18n::tr ("No DAW transport \xc2\xb7 120 BPM");
+    if (! proc.isListenEnabled())
+        return i18n::tr ("Listening paused: the drums stay as they are");
     if (h.playing.load() && ! proc.isListening() && ! proc.getAnalysis().isValid())
     {
         // Sonando pero sin escuchar: dice por qué, para poder arreglarlo desde Ableton

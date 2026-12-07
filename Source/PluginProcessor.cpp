@@ -242,7 +242,7 @@ void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         {
             const auto in = getBusBuffer (buffer, true, 0);
             sidechain.peak = juce::jmax (sidechain.peak.load(), in.getMagnitude (0, numSamples));
-            if (isPlaying && ppq && *ppq >= 0.0 && bpm > 0.0)
+            if (listenEnabled.load() && isPlaying && ppq && *ppq >= 0.0 && bpm > 0.0)
                 recorder.write (in, (int64_t) std::llround (*ppq * 60.0 / bpm * currentSampleRate), bpm);
         }
     }
@@ -322,7 +322,7 @@ void DrummerProcessor::timerCallback()
     wasPlaying = nowPlaying;
     if (nowPlaying && recorder.heardSignal() && status != Status::Analysing)
         sendChangeMessage(); // la interfaz muestra cuánto lleva escuchado
-    if (stopped && hasNewMaterial())
+    if (stopped && listenEnabled.load() && hasNewMaterial())
         analyseListened();
 }
 
@@ -338,7 +338,22 @@ bool DrummerProcessor::hasNewMaterial() const
 
 bool DrummerProcessor::isListening() const
 {
-    return host.playing.load() && hasNewMaterial();
+    return listenEnabled.load() && host.playing.load() && hasNewMaterial();
+}
+
+void DrummerProcessor::setListenEnabled (bool on)
+{
+    if (on == listenEnabled.load())
+        return;
+    // Al reanudar, lo que pasara en la pausa (p. ej. la grabación borrada por otra frecuencia al
+    // exportar) no cuenta como novedad: solo lo que se escuche a partir de ahora
+    if (on)
+    {
+        analysedGeneration = recorder.generation();
+        analysedSeconds = recorder.recordedSeconds();
+    }
+    listenEnabled = on;
+    sendChangeMessage();
 }
 
 void DrummerProcessor::analyseListened()
@@ -503,6 +518,7 @@ void DrummerProcessor::getStateInformation (juce::MemoryBlock& destData)
     juce::ValueTree song ("Song");
     song.setProperty ("audioFile", audioFile.getFullPathName(), nullptr);
     song.setProperty ("seed", (int) seed, nullptr);
+    song.setProperty ("listen", listenEnabled.load(), nullptr);
     if (analysis.isValid())
     {
         juce::MemoryOutputStream out;
@@ -531,6 +547,7 @@ void DrummerProcessor::setStateInformation (const void* data, int sizeInBytes)
     {
         audioFile = juce::File (song.getProperty ("audioFile").toString());
         seed = (uint32_t) (int) song.getProperty ("seed", 1);
+        listenEnabled = (bool) song.getProperty ("listen", true);
         juce::MemoryBlock block;
         SongAnalysis restored;
         if (block.fromBase64Encoding (song.getProperty ("analysis").toString()))
