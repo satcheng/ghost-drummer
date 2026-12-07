@@ -1,36 +1,51 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 
-// Colores y dibujo de controles del panel (boceto en Claude Design)
+// Ghost Signal: superficies planas y color reservado a la información musical.
 namespace theme
 {
-const juce::Colour background { 0xff16161a };
-const juce::Colour panel      { 0xff1f1f24 };
-const juce::Colour border     { 0xff2e2e35 };
-const juce::Colour lane       { 0xff18181c };
-const juce::Colour button     { 0xff26262c };
-const juce::Colour buttonEdge { 0xff3a3a42 };
-const juce::Colour text       { 0xffede8df };
-const juce::Colour muted      { 0xffa8a39a };
-const juce::Colour accent     { 0xfff2a33a };
-const juce::Colour onAccent   { 0xff1a1408 };
-const juce::Colour teal       { 0xff5fb3b3 };
-const juce::Colour lilac      { 0xffc9a6e8 };
-const juce::Colour wave       { 0xff6e6a63 };
+const juce::Colour background { 0xff111214 };
+const juce::Colour panel      { 0xff24272b };
+const juce::Colour border     { 0xff42454a };
+const juce::Colour grid       { 0xff2b2d31 };
+const juce::Colour lane       { background };
+const juce::Colour button     { panel };
+const juce::Colour buttonEdge { border };
+const juce::Colour text       { 0xffeae8e3 };
+const juce::Colour muted      { 0xffa4a6a9 };
+const juce::Colour accent     { 0xffff6b21 };
+const juce::Colour onAccent   { background };
+const juce::Colour teal       { 0xff58bdb5 };
+const juce::Colour neutralMidi { 0xff85888c };
+const juce::Colour wave       { teal };
 const juce::Colour danger     { 0xffe0695a };
+constexpr float radius = 4.0f;
 
-// Color de la letra de cada etiqueta de sección
-inline juce::Colour labelColour (int label, bool introOrOutro)
-{
-    if (introOrOutro)
-        return muted;
-    static const juce::Colour colours[] { teal, accent, lilac, juce::Colour (0xff8fc46a), juce::Colour (0xffe08a8a) };
-    return colours[label % 5];
-}
-
-inline juce::Font title (float size)  { return juce::Font (juce::FontOptions (size, juce::Font::bold)); }
+// Equivalentes locales en macOS; no se descargan ni se embeben fuentes nuevas.
+inline juce::Font title (float size)  { return juce::Font (juce::FontOptions ("Avenir Next", size, juce::Font::bold)); }
 inline juce::Font body (float size)   { return juce::Font (juce::FontOptions (size)); }
-inline juce::Font strong (float size) { return juce::Font (juce::FontOptions (size, juce::Font::bold)); }
+inline juce::Font strong (float size) { return title (size); }
+inline juce::Font mono (float size)   { return juce::Font (juce::FontOptions ("Menlo", size, juce::Font::plain)); }
+
+inline void drawGhost (juce::Graphics& g, juce::Rectangle<float> bounds)
+{
+    juce::Path ghost;
+    ghost.startNewSubPath (8.0f, 56.0f);
+    ghost.lineTo (8.0f, 28.0f);
+    ghost.cubicTo (8.0f, 14.745f, 18.745f, 4.0f, 32.0f, 4.0f);
+    ghost.cubicTo (45.255f, 4.0f, 56.0f, 14.745f, 56.0f, 28.0f);
+    ghost.lineTo (56.0f, 56.0f);
+    ghost.lineTo (44.0f, 46.0f);
+    ghost.lineTo (32.0f, 56.0f);
+    ghost.lineTo (20.0f, 46.0f);
+    ghost.closeSubPath();
+    ghost.setUsingNonZeroWinding (false);
+    ghost.addRoundedRectangle (18.0f, 25.0f, 6.0f, 16.0f, 3.0f);
+    ghost.addRoundedRectangle (29.0f, 16.0f, 6.0f, 31.0f, 3.0f);
+    ghost.addRoundedRectangle (40.0f, 25.0f, 6.0f, 16.0f, 3.0f);
+    g.setColour (text);
+    g.fillPath (ghost, ghost.getTransformToScaleToFit (bounds, true));
+}
 
 class LookAndFeel : public juce::LookAndFeel_V4
 {
@@ -75,8 +90,7 @@ public:
 
         // Cuerpo
         auto knob = r.reduced (size * 0.12f);
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3a42), knob.getX() + knob.getWidth() * 0.4f, knob.getY() + knob.getHeight() * 0.35f,
-                                                 juce::Colour (0xff222227), knob.getRight(), knob.getBottom(), true));
+        g.setColour (panel);
         g.fillEllipse (knob);
         g.setColour (buttonEdge);
         g.drawEllipse (knob, 1.5f);
@@ -97,11 +111,11 @@ public:
         if (down)      fill = fill.brighter (0.15f);
         else if (over) fill = fill.brighter (0.07f);
         g.setColour (fill);
-        g.fillRoundedRectangle (r, 8.0f);
+        g.fillRoundedRectangle (r, radius);
         if (! b.getToggleState() && bg != accent)
         {
             g.setColour (buttonEdge);
-            g.drawRoundedRectangle (r, 8.0f, 1.0f);
+            g.drawRoundedRectangle (r, radius, 1.0f);
         }
     }
 
