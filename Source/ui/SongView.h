@@ -4,16 +4,14 @@
 #include "core/Performance.h"
 #include "i18n/Strings.h"
 
-// Vista de la canción: secciones (clicables), onda con acentos y cursor de
-// reproducción, energía por compás y un carril por grupo de piezas con lo que
-// toca la batería.
+// Vista de la canción: regla con los compases y el tiempo de Ableton, onda con acentos
+// y cursor de reproducción, energía por compás y un carril por grupo de piezas con lo
+// que toca la batería. Las secciones se ven como líneas que cruzan todos los carriles.
 class SongView : public juce::Component,
                  private juce::Timer
 {
 public:
-    std::function<void (int)> onSectionSelected;
-
-    void setSong (const SongAnalysis* analysis, std::shared_ptr<const Performance> performance, int selectedSection);
+    void setSong (const SongAnalysis* analysis, std::shared_ptr<const Performance> performance);
     void setPlayheadBeat (std::optional<double> beat); // en negras de Ableton; nullopt = oculto
     void setEmptyMessage (const juce::String& message);
 
@@ -22,9 +20,6 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override { cacheDirty = true; }
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseMove (const juce::MouseEvent&) override;
-    bool keyPressed (const juce::KeyPress&) override;
 
     static constexpr int labelWidth = 96;
 
@@ -36,12 +31,11 @@ private:
     };
     juce::Rectangle<float> rowArea (int index) const;
     float xForBar (double bar) const;              // compás relativo a la toma
-    int sectionAt (juce::Point<float> p) const;
 
     void paintStatic (juce::Graphics&);             // todo menos el cursor
     std::optional<float> playheadX() const;
     void repaintPlayheadAt (std::optional<float> x);
-    void paintSections (juce::Graphics&, juce::Rectangle<float>);
+    void paintRuler (juce::Graphics&, juce::Rectangle<float>);
     void paintWave (juce::Graphics&, juce::Rectangle<float>);
     void paintEnergy (juce::Graphics&, juce::Rectangle<float>);
     void paintHits (juce::Graphics&, juce::Rectangle<float>, int row);
@@ -51,7 +45,6 @@ private:
 
     const SongAnalysis* analysis = nullptr;
     std::shared_ptr<const Performance> performance;
-    int selected = -1;
     std::optional<double> playheadBeat;
     juce::String emptyMessage;
 
@@ -66,7 +59,7 @@ private:
     float cacheScale = 0.0f;
     bool cacheDirty = true;
 
-    const std::vector<Row> rows { { i18n::tr ("Sections"), 40 }, { i18n::tr ("Take"), 110 }, { i18n::tr ("Energy"), 36 },
+    const std::vector<Row> rows { { i18n::tr ("Time"), 40 }, { i18n::tr ("Take"), 110 }, { i18n::tr ("Energy"), 36 },
                                   { i18n::tr ("Crash \xc2\xb7 toms"), 22 }, { i18n::tr ("Cymbals"), 22 }, { i18n::tr ("Snare"), 22 },
                                   { i18n::tr ("Kick"), 22 } };
 };

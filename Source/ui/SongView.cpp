@@ -4,16 +4,10 @@
 #include "i18n/Strings.h"
 #include "EditLabel.h"
 
-namespace
-{
-constexpr float rowGap = 8.0f;
-}
-
-void SongView::setSong (const SongAnalysis* a, std::shared_ptr<const Performance> p, int sel)
+void SongView::setSong (const SongAnalysis* a, std::shared_ptr<const Performance> p)
 {
     analysis = a;
     performance = std::move (p);
-    selected = sel;
     cacheDirty = true;
     repaint();
 }
@@ -94,10 +88,18 @@ void SongView::setEmptyMessage (const juce::String& m)
 
 juce::Rectangle<float> SongView::rowArea (int index) const
 {
+    // A 860 x 480 se compactan los espacios y la onda, conservando los carriles MIDI.
+    const float compact = juce::jlimit (0.0f, 1.0f, (322.0f - (float) getHeight()) / 88.0f);
+    const float rowGap = 8.0f - 4.0f * compact;
+    const auto height = [&] (int row)
+    {
+        const float reduction = row == 0 ? 8.0f : row == 1 ? 48.0f : row == 2 ? 8.0f : 0.0f;
+        return (float) rows[(size_t) row].height - reduction * compact;
+    };
     float y = 0.0f;
     for (int i = 0; i < index; ++i)
-        y += (float) rows[(size_t) i].height + rowGap;
-    return { (float) labelWidth + 12.0f, y, (float) getWidth() - labelWidth - 12.0f, (float) rows[(size_t) index].height };
+        y += height (i) + rowGap;
+    return { (float) labelWidth + 12.0f, y, (float) getWidth() - labelWidth - 12.0f, height (index) };
 }
 
 float SongView::xForBar (double bar) const
@@ -105,56 +107,6 @@ float SongView::xForBar (double bar) const
     const auto r = rowArea (0);
     const int n = analysis != nullptr ? juce::jmax (1, analysis->numBars) : 1;
     return r.getX() + (float) (bar / n) * r.getWidth();
-}
-
-int SongView::sectionAt (juce::Point<float> p) const
-{
-    if (analysis == nullptr || ! rowArea (0).contains (p))
-        return -1;
-    // Una sección de un compás puede medir pocos píxeles: se le da una zona mínima para pulsarla,
-    // y gana a sus vecinas, que son fáciles de pulsar en otro sitio
-    constexpr float minHitWidth = 16.0f;
-    for (int i = 0; i < (int) analysis->sections.size(); ++i)
-    {
-        const auto& s = analysis->sections[(size_t) i];
-        const float x0 = xForBar (s.firstBar), x1 = xForBar (s.firstBar + s.numBars);
-        if (x1 - x0 < minHitWidth && std::abs (p.x - (x0 + x1) * 0.5f) <= minHitWidth * 0.5f)
-            return i;
-    }
-    for (int i = 0; i < (int) analysis->sections.size(); ++i)
-    {
-        const auto& s = analysis->sections[(size_t) i];
-        if (p.x >= xForBar (s.firstBar) && p.x < xForBar (s.firstBar + s.numBars))
-            return i;
-    }
-    return -1;
-}
-
-bool SongView::keyPressed (const juce::KeyPress& key)
-{
-    // Con el teclado: flechas para cambiar de sección
-    if (analysis == nullptr || analysis->sections.empty() || ! onSectionSelected)
-        return false;
-    const int n = (int) analysis->sections.size();
-    if (key == juce::KeyPress::leftKey || key == juce::KeyPress::rightKey)
-    {
-        const int step = key == juce::KeyPress::leftKey ? -1 : 1;
-        onSectionSelected (juce::jlimit (0, n - 1, (selected < 0 ? 0 : selected) + step));
-        return true;
-    }
-    return false;
-}
-
-void SongView::mouseDown (const juce::MouseEvent& e)
-{
-    const int s = sectionAt (e.position);
-    if (s >= 0 && onSectionSelected)
-        onSectionSelected (s);
-}
-
-void SongView::mouseMove (const juce::MouseEvent& e)
-{
-    setMouseCursor (sectionAt (e.position) >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
 }
 
 void SongView::paint (juce::Graphics& g)
@@ -198,25 +150,40 @@ void SongView::paintStatic (juce::Graphics& g)
     {
         const auto r = rowArea (i);
         g.setColour (theme::muted);
-        g.setFont (theme::body (12.0f));
+        g.setFont (theme::mono (12.0f));
         g.drawText (rows[(size_t) i].name, 0, (int) r.getY(), labelWidth, (int) r.getHeight(), juce::Justification::centredLeft);
         if (i > 0)
         {
-            g.setColour (theme::lane);
-            g.fillRoundedRectangle (r, i == 1 ? 6.0f : 4.0f);
+            g.setColour (theme::grid);
+            g.fillRect (r.getX(), r.getBottom() - 1.0f, r.getWidth(), 1.0f);
         }
     }
 
     if (analysis == nullptr || ! analysis->isValid())
     {
-        auto r = rowArea (1);
+        auto r = rowArea (1).withBottom (rowArea (6).getBottom());
+        g.setColour (theme::background);
+        g.fillRect (r);
         g.setColour (theme::muted);
         g.setFont (theme::body (14.0f));
         g.drawFittedText (emptyMessage, r.reduced (16.0f).toNearestInt(), juce::Justification::centred, 3);
         return;
     }
 
-    paintSections (g, rowArea (0));
+    // Misma escala temporal que los eventos, dentro de la imagen estática en caché.
+    const float top = rowArea (0).getY(), bottom = rowArea (6).getBottom();
+    const float barWidth = rowArea (0).getWidth() / (float) analysis->numBars;
+    int gridStride = 1;
+    while ((float) gridStride * barWidth < 16.0f)
+        gridStride *= 2;
+    g.setColour (theme::grid);
+    for (int bar = 0; bar <= analysis->numBars; bar += gridStride)
+        g.fillRect (xForBar (bar), top, 1.0f, bottom - top);
+    g.setColour (theme::border);
+    for (const auto& section : analysis->sections)
+        g.fillRect (xForBar (section.firstBar), top, 1.0f, bottom - top);
+
+    paintRuler (g, rowArea (0));
     paintWave (g, rowArea (1));
     paintEnergy (g, rowArea (2));
     for (int row = 3; row < 7; ++row)
@@ -252,30 +219,59 @@ void SongView::paintEdits (juce::Graphics& g)
     }
 }
 
-void SongView::paintSections (juce::Graphics& g, juce::Rectangle<float> area)
+// Regla como la de Ableton: arriba el número de compás, abajo el tiempo (m:ss) desde el
+// inicio del set. El tempo es el de la toma, que no cambia dentro de ella.
+void SongView::paintRuler (juce::Graphics& g, juce::Rectangle<float> area)
 {
-    for (int i = 0; i < (int) analysis->sections.size(); ++i)
-    {
-        const auto& s = analysis->sections[(size_t) i];
-        auto r = juce::Rectangle<float> (xForBar (s.firstBar), area.getY(), xForBar (s.firstBar + s.numBars) - xForBar (s.firstBar), area.getHeight())
-                     .reduced (1.5f, 0.0f);
-        const bool sel = i == selected;
-        g.setColour (sel ? juce::Colour (0xff2e2a22) : theme::button);
-        g.fillRoundedRectangle (r, 6.0f);
-        g.setColour (sel ? theme::accent : juce::Colour (0xff33333b));
-        g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, sel ? 2.0f : 1.0f);
+    const int first = performance != nullptr ? performance->firstBar : 0; // compás de Ableton del inicio de la toma (0 = compás 1)
+    const int n = analysis->numBars;
+    const float barWidth = area.getWidth() / (float) juce::jmax (1, n);
+    const float mid = area.getCentreY();
 
-        const bool edge = s.role == SectionRole::Intro || s.role == SectionRole::Outro || s.role == SectionRole::Break;
-        auto text = r.reduced (8.0f, 0.0f);
-        g.setFont (theme::title (13.0f));
-        g.setColour (theme::labelColour (s.label, edge));
-        const auto letter = analysis->letterFor (s);
-        g.drawText (letter, text.removeFromLeft (14.0f), juce::Justification::centredLeft, false);
-        if (text.getWidth() >= 28.0f) // en las muy estrechas, solo la letra
+    // Compases: cada 1, 2, 4, 8... para que los números no se pisen
+    int stride = 1;
+    while ((float) stride * barWidth < 32.0f)
+        stride *= 2;
+    g.setFont (theme::mono (11.0f));
+    for (int b = 0; b <= n; ++b)
+    {
+        const float x = xForBar (b);
+        const bool numbered = (first + b) % stride == 0;
+        if (! numbered && barWidth < 4.0f) // con compases muy estrechos, solo los numerados
+            continue;
+        g.setColour (theme::border);
+        g.fillRect (x, numbered ? area.getY() : mid - 4.0f, 1.0f, numbered ? mid - area.getY() : 4.0f);
+        if (numbered && x + 30.0f <= area.getRight())
         {
-            g.setFont (theme::strong (12.0f));
             g.setColour (theme::text);
-            g.drawText (i18n::tr (roleName (s.role)), text, juce::Justification::centredLeft, true);
+            g.drawText (juce::String (first + b + 1), juce::Rectangle<float> (x + 3.0f, area.getY(), 30.0f, mid - area.getY()),
+                        juce::Justification::centredLeft, false);
+        }
+    }
+
+    // Tiempo: el paso redondo más corto que deja sitio a la etiqueta
+    const double secondsPerBar = analysis->beatsPerBar * 60.0 / analysis->bpm;
+    const double pixelsPerSecond = barWidth / secondsPerBar;
+    double step = 600.0;
+    for (const double s : { 1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0 })
+        if (s * pixelsPerSecond >= 44.0)
+        {
+            step = s;
+            break;
+        }
+    const double start = first * secondsPerBar, end = (first + n) * secondsPerBar;
+    g.setFont (theme::mono (10.0f));
+    for (double t = std::ceil (start / step) * step; t <= end + 1e-6; t += step)
+    {
+        const float x = xForBar (t / secondsPerBar - first);
+        g.setColour (theme::border);
+        g.fillRect (x, area.getBottom() - 4.0f, 1.0f, 4.0f);
+        if (x + 40.0f <= area.getRight())
+        {
+            const int total = juce::roundToInt (t);
+            g.setColour (theme::muted);
+            g.drawText (juce::String (total / 60) + ":" + juce::String (total % 60).paddedLeft ('0', 2),
+                        juce::Rectangle<float> (x + 3.0f, mid, 40.0f, area.getBottom() - mid), juce::Justification::centredLeft, false);
         }
     }
 }
@@ -289,7 +285,7 @@ void SongView::paintWave (juce::Graphics& g, juce::Rectangle<float> area)
     const int columns = (int) area.getWidth() / 2;
 
     // Una barra cada 2 px con el pico de los puntos que caen dentro
-    g.setColour (theme::wave);
+    g.setColour (theme::wave.withAlpha (0.75f));
     for (int c = 0; c < columns; ++c)
     {
         const int p0 = c * points / columns, p1 = juce::jmax (p0 + 1, (c + 1) * points / columns);
@@ -297,7 +293,7 @@ void SongView::paintWave (juce::Graphics& g, juce::Rectangle<float> area)
         for (int p = p0; p < p1 && p < points; ++p)
             peak = juce::jmax (peak, w[(size_t) p]);
         const float h = juce::jmax (1.0f, peak * half);
-        g.fillRect (area.getX() + (float) c * 2.0f, mid - h, 1.2f, h * 2.0f);
+        g.fillRect (area.getX() + (float) c * 2.0f, mid - h, 1.0f, h * 2.0f);
     }
 
     // Acentos fuertes de la toma (como mucho uno por corchea si no caben)
@@ -305,7 +301,7 @@ void SongView::paintWave (juce::Graphics& g, juce::Rectangle<float> area)
     const int steps = (int) analysis->stepAccent.size();
     const float stepWidth = area.getWidth() / (float) juce::jmax (1, steps);
     const int stride = stepWidth >= 3.0f ? 1 : stepWidth >= 1.5f ? 2 : 4;
-    g.setColour (theme::teal.withAlpha (0.6f));
+    g.setColour (theme::teal);
     for (int s = 0; s < steps; s += stride)
     {
         float acc = 0.0f;
@@ -314,12 +310,6 @@ void SongView::paintWave (juce::Graphics& g, juce::Rectangle<float> area)
         if (acc > 0.5f) // solo ataques graves: son los que sigue el bombo
             g.fillRect (xForBar ((double) s / stepsPerBar), area.getY(), 1.5f, area.getHeight());
     }
-
-    // Divisiones de sección
-    g.setColour (theme::border);
-    for (auto& s : analysis->sections)
-        if (s.firstBar > 0)
-            g.fillRect (xForBar (s.firstBar), area.getY(), 1.0f, area.getHeight());
 }
 
 void SongView::paintEnergy (juce::Graphics& g, juce::Rectangle<float> area)
@@ -331,7 +321,7 @@ void SongView::paintEnergy (juce::Graphics& g, juce::Rectangle<float> area)
         const float e = analysis->barEnergy[(size_t) b];
         const float h = e * area.getHeight();
         g.setColour (theme::accent.withAlpha (0.35f + 0.65f * e));
-        g.fillRoundedRectangle (area.getX() + (float) b * barW + 1.0f, area.getBottom() - h, juce::jmax (1.0f, barW - 2.0f), h, 2.0f);
+        g.fillRect (area.getX() + (float) b * barW + 1.0f, area.getBottom() - h, juce::jmax (1.0f, barW - 2.0f), h);
     }
 }
 
@@ -359,7 +349,7 @@ void SongView::paintHits (juce::Graphics& g, juce::Rectangle<float> area, int ro
                 const double last = s.firstBar - origin + s.numBars - 1;
                 auto r = juce::Rectangle<float> (xForBar (last), area.getY() + 2.0f, xForBar (last + 1) - xForBar (last), area.getHeight() - 4.0f);
                 g.setColour (theme::accent.withAlpha (0.85f));
-                g.fillRoundedRectangle (r, 3.0f);
+                g.fillRoundedRectangle (r, 2.0f);
                 if (r.getWidth() > 26.0f)
                 {
                     g.setColour (theme::onAccent);
@@ -377,10 +367,8 @@ void SongView::paintHits (juce::Graphics& g, juce::Rectangle<float> area, int ro
             case 3:
                 if (h.piece == kit::Crash && isSectionStart (h))
                 {
-                    juce::Path d;
-                    d.addRectangle (-4.0f, -4.0f, 8.0f, 8.0f);
                     g.setColour (theme::text);
-                    g.fillPath (d, juce::AffineTransform::rotation (juce::MathConstants<float>::pi * 0.25f).translated (x, area.getCentreY()));
+                    g.fillRect (x - 4.0f, area.getCentreY() - 4.0f, 8.0f, 8.0f);
                 }
                 else if (kit::isTom (h.piece))
                 {
@@ -392,7 +380,7 @@ void SongView::paintHits (juce::Graphics& g, juce::Rectangle<float> area, int ro
                 if (kit::isTimeKeeper (h.piece) || (h.piece == kit::Crash && ! isSectionStart (h)))
                 {
                     const bool ride = h.piece == kit::Ride || h.piece == kit::RideBell || h.piece == kit::Crash;
-                    g.setColour ((ride ? theme::lilac : theme::muted).withAlpha (0.25f + 0.6f * h.velocity));
+                    g.setColour ((ride ? theme::text : theme::neutralMidi).withAlpha (0.4f + 0.6f * h.velocity));
                     g.fillRect (x, area.getY() + (h.piece == kit::HatOpen ? 3.0f : 6.0f), 1.0f, area.getHeight() - (h.piece == kit::HatOpen ? 6.0f : 12.0f));
                 }
                 break;
