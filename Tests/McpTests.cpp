@@ -50,6 +50,16 @@ struct Drummer : control::Controls
         o->setProperty ("done", "ok");
         return juce::var (o);
     }
+    juce::String lastPattern;
+    juce::var setPattern (const juce::String& part, const juce::var& rows) override
+    {
+        ++changes;
+        lastPattern = part + "|" + juce::JSON::toString (rows, true);
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("done", "ok");
+        return juce::var (o);
+    }
+    juce::String removePattern (const juce::String& part) override { ++changes; lastPattern = "removed|" + part; return {}; }
 };
 
 juce::var parse (const juce::String& s)
@@ -93,7 +103,7 @@ public:
                 names.add (t["name"].toString());
                 expect (t["inputSchema"]["type"].toString() == "object");
             }
-            expectEquals (names.joinIntoString (","), juce::String ("get_song,set_style,set_setting,set_section,new_variation,edit_range,set_structure,set_part,use_detected_structure,remove_edit"));
+            expectEquals (names.joinIntoString (","), juce::String ("get_song,set_style,set_setting,set_section,new_variation,edit_range,set_structure,set_part,use_detected_structure,set_pattern,remove_pattern,remove_edit"));
         }
 
         beginTest ("tools/call hace el cambio y lo cuenta");
@@ -117,6 +127,20 @@ public:
             expectEquals (drummer.lastRemoved, 2);
             expect (! (bool) parse (mcp::handle (drummer, call ("remove_edit", R"({"all":true})")))["result"]["isError"]);
             expectEquals (drummer.lastRemoved, -1);
+        }
+
+        beginTest ("set_pattern y remove_pattern");
+        {
+            expect (! (bool) parse (mcp::handle (drummer, call ("set_pattern", R"({"kick":"x.........x.....","snare":"....x.......x..."})")))["result"]["isError"]);
+            expect (drummer.lastPattern.startsWith ("song|"), "sin part: toda la canción");
+            expect (drummer.lastPattern.contains ("\"kick\"") && ! drummer.lastPattern.contains ("\"part\""), "las piezas, sin part");
+            expect (! (bool) parse (mcp::handle (drummer, call ("set_pattern", R"({"part":"chorus","ride":"x.x.x.x.x.x.x.x."})")))["result"]["isError"]);
+            expect (drummer.lastPattern.startsWith ("chorus|"));
+            expect ((bool) parse (mcp::handle (drummer, call ("set_pattern", R"({"part":3,"kick":"x..............."})")))["result"]["isError"]);
+            expect (! (bool) parse (mcp::handle (drummer, call ("remove_pattern", R"({"part":"chorus"})")))["result"]["isError"]);
+            expectEquals (drummer.lastPattern, juce::String ("removed|chorus"));
+            expect (! (bool) parse (mcp::handle (drummer, call ("remove_pattern", "{}")))["result"]["isError"]);
+            expectEquals (drummer.lastPattern, juce::String ("removed|"));
         }
 
         beginTest ("set_structure");
