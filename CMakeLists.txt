@@ -37,7 +37,8 @@ set(CORE_SOURCES
     Source/i18n/Spanish.cpp
     Source/control/Controls.cpp
     Source/mcp/McpServer.cpp
-    Source/mcp/LocalSocket.cpp)
+    Source/mcp/LocalSocket.cpp
+    Source/connect/AgentConfig.cpp)
 
 # Kit y biblioteca de grooves embebidos en el plugin
 file(GLOB KIT_SAMPLES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/Resources/kit/*.flac")
@@ -98,7 +99,8 @@ target_sources(Tests PRIVATE
     Tests/I18nTests.cpp
     Tests/RecorderTests.cpp
     Tests/McpTests.cpp
-    Tests/EditTests.cpp)
+    Tests/EditTests.cpp
+    Tests/ConnectTests.cpp)
 target_include_directories(Tests PRIVATE Source Tests)
 target_compile_definitions(Tests PRIVATE
     JUCE_WEB_BROWSER=0
