@@ -38,7 +38,7 @@ int countIn (const Performance& p, double from, double to, std::function<bool (i
 class EditTests : public juce::UnitTest
 {
 public:
-    EditTests() : juce::UnitTest ("Cambios por tramos", "deGuevara") {}
+    EditTests() : juce::UnitTest ("Cambios por tramos", "GhostDrummer") {}
 
     void runTest() override
     {
@@ -159,7 +159,7 @@ static EditTests editTests;
 class MusicianStructureTests : public juce::UnitTest
 {
 public:
-    MusicianStructureTests() : juce::UnitTest ("Estructura del músico", "deGuevara") {}
+    MusicianStructureTests() : juce::UnitTest ("Estructura del músico", "GhostDrummer") {}
 
     void runTest() override
     {

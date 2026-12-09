@@ -12,3 +12,6 @@ dist/
 /Resources/*.flac
 /Resources/*.ogg
 /Resources/*.m4a
+
+# Instrucciones para el agente: se quedan en local
+CLAUDE.md

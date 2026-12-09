@@ -130,7 +130,7 @@ TimingStats timingStats (const Performance& perf, double bpm)
 class GeneratorTests : public juce::UnitTest
 {
 public:
-    GeneratorTests() : juce::UnitTest ("Generador", "deGuevara") {}
+    GeneratorTests() : juce::UnitTest ("Generador", "GhostDrummer") {}
 
     void runTest() override
     {

@@ -1,6 +1,6 @@
 # Compila, pasa los tests y los sanitizers una vez por cambio: en su PR a develop.
-# Todo en Linux: cada minuto de macOS gasta 10 veces más cuota de Actions mientras el repo sea privado.
-# El AU y auval solo existen en macOS: se comprueban en local antes de abrir el PR (ver CLAUDE.md).
+# Todo en Linux, que es lo más rápido. El AU y auval solo existen en macOS: se comprueban en local
+# antes de abrir el PR.
 name: CI
 
 on:
