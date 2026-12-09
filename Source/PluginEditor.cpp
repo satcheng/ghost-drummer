@@ -104,20 +104,61 @@ void DrummerEditor::CopyConnectButton::mouseUp (const juce::MouseEvent& e)
 {
     if (! getLocalBounds().contains (e.getPosition()))
         return;
-    juce::SystemClipboard::copyTextToClipboard (connectRequest());
-    editor.showMessage (i18n::tr ("Copied: paste it in your agent's chat"), 120);
+    editor.showConnectMenu();
 }
 
-juce::String DrummerEditor::connectRequest()
+juce::String DrummerEditor::bridgePath()
 {
     // El instalador deja el puente para todos los usuarios; compilado a mano, va en la carpeta del usuario
     const juce::File shared ("/Library/Application Support/Ghost Drummer/bin/ghost-drummer-mcp");
     const auto own = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                          .getChildFile ("Application Support/Ghost Drummer/bin/ghost-drummer-mcp");
-    const auto& bridge = shared.existsAsFile() || ! own.existsAsFile() ? shared : own;
-    // Va en inglés, como todo lo que lee un agente
-    return "Add a local MCP server (stdio) named \"ghost-drummer\" for the current user. Its command is: \""
-           + bridge.getFullPathName() + "\" (no arguments).";
+    return (shared.existsAsFile() || ! own.existsAsFile() ? shared : own).getFullPathName();
+}
+
+void DrummerEditor::copyConnectRequest()
+{
+    // Va en inglés, como todo lo que lee un agente. Los agentes en sandbox no pueden cambiar su
+    // configuración: que den el comando exacto en vez de rendirse.
+    juce::SystemClipboard::copyTextToClipboard (
+        "Add a local MCP server (stdio) named \"ghost-drummer\" for the current user. Its command is: \""
+        + bridgePath() + "\" (no arguments). If you can't change your own configuration, "
+        "give me the exact command to run in my terminal.");
+    showMessage (i18n::tr ("Copied: paste it in your agent's chat"), 120);
+}
+
+void DrummerEditor::showConnectMenu()
+{
+    // Los agentes instalados en este Mac se conectan con un clic; para los demás, el texto copiado
+    const auto found = agents::detect (juce::File::getSpecialLocation (juce::File::userHomeDirectory),
+                                       mcpName, bridgePath());
+    if (found.empty())
+    {
+        copyConnectRequest();
+        return;
+    }
+    juce::PopupMenu menu;
+    menu.setLookAndFeel (&lnf);
+    menu.addSectionHeader (i18n::tr ("Connect Ghost Drummer to"));
+    for (size_t i = 0; i < found.size(); ++i)
+        menu.addItem ((int) i + 1, found[i].agent->name, true, found[i].connected);
+    menu.addSeparator();
+    menu.addItem (copyItem, i18n::tr ("Copy the request for another agent"));
+
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&copyButton),
+                        [safe = juce::Component::SafePointer<DrummerEditor> (this), found] (int id)
+                        {
+                            if (safe == nullptr || id == 0)
+                                return;
+                            if (id == copyItem)
+                                return safe->copyConnectRequest();
+                            const auto& f = found[(size_t) id - 1];
+                            const juce::String name (f.agent->name);
+                            if (agents::connect (f, mcpName, bridgePath()).wasOk())
+                                return safe->showMessage (i18n::tr ("Added to %1: restart it so it loads Ghost Drummer", name), 240);
+                            safe->copyConnectRequest();
+                            safe->showMessage (i18n::tr ("Couldn't change %1's settings. The request is copied: paste it in its chat", name), 240);
+                        });
 }
 
 // ---------------------------------------------------------------------------
@@ -130,7 +171,7 @@ DrummerEditor::DrummerEditor (DrummerProcessor& p)
     addAndMakeVisible (dragButton);
     dragButton.setTitle (i18n::tr ("Drag MIDI to Ableton"));
     addChildComponent (copyButton);
-    copyButton.setTitle (i18n::tr ("Copy what your agent needs to connect"));
+    copyButton.setTitle (i18n::tr ("Connect your agent"));
     agentWasConnected = proc.isAgentConnected();
     copyButton.setVisible (! agentWasConnected);
 
@@ -246,7 +287,7 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.setColour (theme::muted);
     g.setFont (theme::body (13.0f));
     g.drawFittedText (connected ? i18n::tr ("Style, intensity, fills and everything else are changed from the conversation.")
-                                : i18n::tr ("Copy what your agent needs to connect"),
+                                : i18n::tr ("Connect your agent"),
                       agent.reduced (0, 8), juce::Justification::centredRight, 2, 1.0f);
 }
 

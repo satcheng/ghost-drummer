@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "ui/SongView.h"
 #include "ui/Theme.h"
+#include "connect/AgentConfig.h"
 #include "i18n/Strings.h"
 
 // Interfaz solo informativa: qué está haciendo el batería, la canción que ha escuchado y la
@@ -35,7 +36,7 @@ private:
         bool dragging = false;
     };
 
-    // Botón con el icono de copiar: copia la petición para que cualquier agente se conecte al batería
+    // Botón para conectar un agente con el batería (ver showConnectMenu)
     struct CopyConnectButton : juce::Component
     {
         explicit CopyConnectButton (DrummerEditor& e) : editor (e) { setMouseCursor (juce::MouseCursor::PointingHandCursor); }
@@ -46,9 +47,13 @@ private:
         DrummerEditor& editor;
     };
 
-    // Petición en lenguaje natural con la ruta del puente instalado: sirve para cualquier agente,
-    // sin depender del comando de un proveedor
-    static juce::String connectRequest();
+    // Conectar un agente: menú con los instalados (se configuran solos) y, para los demás, una
+    // petición en lenguaje natural con la ruta del puente, sin el comando de ningún proveedor
+    static constexpr const char* mcpName = "ghost-drummer";
+    static constexpr int copyItem = 1000;
+    static juce::String bridgePath();
+    void showConnectMenu();
+    void copyConnectRequest();
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void timerCallback() override;

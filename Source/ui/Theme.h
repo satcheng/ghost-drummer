@@ -69,6 +69,11 @@ public:
         setColour (juce::TooltipWindow::backgroundColourId, panel);
         setColour (juce::TooltipWindow::textColourId, text);
         setColour (juce::TooltipWindow::outlineColourId, buttonEdge);
+        setColour (juce::PopupMenu::backgroundColourId, panel);
+        setColour (juce::PopupMenu::textColourId, text);
+        setColour (juce::PopupMenu::headerTextColourId, muted);
+        setColour (juce::PopupMenu::highlightedBackgroundColourId, accent);
+        setColour (juce::PopupMenu::highlightedTextColourId, onAccent);
     }
 
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos,

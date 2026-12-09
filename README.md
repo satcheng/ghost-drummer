@@ -29,7 +29,11 @@ The panel only shows information; you change the drums in a conversation. **`gho
 
 If you built the project yourself, it is in your user folder instead: `~/Library/Application Support/Ghost Drummer/bin/ghost-drummer-mcp`.
 
-The easiest way: press the copy icon in the plugin's **Agent** panel and paste the text into your agent's chat. It asks the agent to register the server with the right path. To do it by hand:
+The easiest way, without a terminal: press the icon in the plugin's **Agent** panel. It lists the agents installed on your Mac (Claude Desktop, Codex, Cursor, Windsurf, Gemini CLI, Antigravity) and adds Ghost Drummer to the one you pick; restart that agent so it loads it. The plugin only adds its own entry and keeps a copy of the previous file next to it (`*.ghost-drummer-backup`); if it can't read the file (for example, JSON with comments), it changes nothing.
+
+For any other agent, pick **Copy the request for another agent** and paste the text into its chat: it asks the agent to register the server with the right path, or to give you the exact command if it can't change its own settings. Assistants that only run in the browser or in the cloud can't start a program on your Mac, so they can't use it.
+
+To do it by hand:
 
 | Agent | How |
 |---|---|
