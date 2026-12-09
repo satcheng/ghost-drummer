@@ -216,8 +216,11 @@ void DrummerEditor::paint (juce::Graphics& g)
     g.setColour (theme::text);
     g.setFont (theme::title (20.0f));
     g.drawText ("Ghost Drummer", 68, 24, 200, 24, juce::Justification::centredLeft);
+    const auto titleWidth = (int) std::ceil (juce::GlyphArrangement::getStringWidth (theme::title (20.0f), "Ghost Drummer"));
     g.setColour (theme::muted);
     g.setFont (theme::mono (11.0f));
+    // La versión, para saber qué instalador tiene cada uno cuando algo falla
+    g.drawText ("v" JucePlugin_VersionString, 68 + titleWidth + 8, 24, 60, 24, juce::Justification::centredLeft);
     g.drawText (i18n::tr ("Kit: DRSKit") + juce::String::fromUTF8 (" \xc2\xb7 ") + i18n::tr ("12 pieces"), 68, 48, 200, 16, juce::Justification::centredLeft);
 
     // Estado: qué está haciendo el batería
