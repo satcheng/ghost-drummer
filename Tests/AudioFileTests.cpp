@@ -38,7 +38,7 @@ struct LongReader : juce::AudioFormatReader
 class AudioFileTests : public juce::UnitTest
 {
 public:
-    AudioFileTests() : juce::UnitTest ("Lectura de la toma", "deGuevara") {}
+    AudioFileTests() : juce::UnitTest ("Lectura de la toma", "GhostDrummer") {}
 
     void runTest() override
     {

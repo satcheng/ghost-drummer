@@ -3,7 +3,7 @@
 class MixTests : public juce::UnitTest
 {
 public:
-    MixTests() : juce::UnitTest ("Mezcla", "deGuevara") {}
+    MixTests() : juce::UnitTest ("Mezcla", "GhostDrummer") {}
 
     // Un golpe seco (ruido de 5 ms) por el bus; devuelve la energía de la cola (de 60 a 400 ms) y del golpe
     std::pair<double, double> hit (float roomAmount, float level, float& peak)

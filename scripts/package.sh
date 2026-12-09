@@ -32,11 +32,11 @@ if [ -n "${DEV_ID_APP:-}" ]; then
 fi
 
 pkgbuild --root "$STAGE/vst3" --install-location "/Library/Audio/Plug-Ins/VST3" \
-         --identifier com.deguevara.drummer.vst3 --version "$VERSION" "$STAGE/vst3.pkg"
+         --identifier com.ghostdrummer.vst3 --version "$VERSION" "$STAGE/vst3.pkg"
 pkgbuild --root "$STAGE/au" --install-location "/Library/Audio/Plug-Ins/Components" \
-         --identifier com.deguevara.drummer.au --version "$VERSION" "$STAGE/au.pkg"
+         --identifier com.ghostdrummer.au --version "$VERSION" "$STAGE/au.pkg"
 pkgbuild --root "$STAGE/mcp" --install-location "/Library/Application Support/Ghost Drummer" \
-         --identifier com.deguevara.drummer.mcp --version "$VERSION" "$STAGE/mcp.pkg"
+         --identifier com.ghostdrummer.mcp --version "$VERSION" "$STAGE/mcp.pkg"
 
 OUT="dist/Ghost-Drummer-$VERSION.pkg"
 productbuild --package "$STAGE/vst3.pkg" --package "$STAGE/au.pkg" --package "$STAGE/mcp.pkg" \

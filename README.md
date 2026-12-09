@@ -9,9 +9,7 @@ VST3 + AU instrument for macOS, built in C++ with JUCE 8.
 The interface is in English, or in Spanish when the system language is Spanish.
 
 ## Install
-Download `Ghost-Drummer-<version>.pkg` from [Releases](../../releases) and run it. It installs the VST3 and AU in `/Library/Audio/Plug-Ins` and the MCP bridge (`ghost-drummer-mcp`, see below) in `/Library/Application Support/Ghost Drummer/bin`. Then rescan plugins in your DAW.
-
-Until releases are signed and notarized, macOS blocks the installer the first time: open **System Settings → Privacy & Security** and click **Open Anyway**.
+There is no ready-made installer yet: for now you build it from source (see [Build](#build)). The build copies the VST3 and AU to `~/Library/Audio/Plug-Ins` and the MCP bridge (`ghost-drummer-mcp`, see below) to `~/Library/Application Support/Ghost Drummer/bin`. Then rescan plugins in your DAW.
 
 Tested in Ableton Live on macOS. It is a standard VST3/AU instrument with a sidechain input, so other DAWs should work, but they haven't been tested yet (see the issues).
 

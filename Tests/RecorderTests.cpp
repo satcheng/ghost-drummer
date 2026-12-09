@@ -32,7 +32,7 @@ std::vector<int> sectionStarts (const juce::AudioBuffer<float>& audio, double ra
 class RecorderTests : public juce::UnitTest
 {
 public:
-    RecorderTests() : juce::UnitTest ("Escuchar por sidechain", "deGuevara") {}
+    RecorderTests() : juce::UnitTest ("Escuchar por sidechain", "GhostDrummer") {}
 
     void runTest() override
     {

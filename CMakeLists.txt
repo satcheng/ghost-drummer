@@ -10,7 +10,7 @@ set(JUCE_DIR "${CMAKE_SOURCE_DIR}/../JUCE" CACHE PATH "Ruta a JUCE 8")
 add_subdirectory(${JUCE_DIR} juce)
 
 juce_add_plugin(GhostDrummer
-    COMPANY_NAME "deGuevara"
+    COMPANY_NAME "Ghost Drummer"
     PRODUCT_NAME "Ghost Drummer"
     BUNDLE_ID "com.deguevara.drummer"
     IS_SYNTH TRUE

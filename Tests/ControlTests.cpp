@@ -37,7 +37,7 @@ void fromAnotherThread (Fn fn)
 class ControlTests : public juce::UnitTest
 {
 public:
-    ControlTests() : juce::UnitTest ("Controles", "deGuevara") {}
+    ControlTests() : juce::UnitTest ("Controles", "GhostDrummer") {}
 
     void runTest() override
     {

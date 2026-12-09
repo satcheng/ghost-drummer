@@ -28,7 +28,7 @@ SongAnalysis analyseVerseChorus (double offsetSeconds = 0.0)
 class AnalysisTests : public juce::UnitTest
 {
 public:
-    AnalysisTests() : juce::UnitTest ("Análisis", "deGuevara") {}
+    AnalysisTests() : juce::UnitTest ("Análisis", "GhostDrummer") {}
 
     void runTest() override
     {
