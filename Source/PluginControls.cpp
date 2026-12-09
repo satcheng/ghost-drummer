@@ -68,6 +68,19 @@ juce::var DrummerProcessor::describeSong()
         edits.add (juce::var (o));
     }
     song->setProperty ("edits", edits);
+
+    juce::Array<juce::var> patterns;
+    for (auto& pt : analysis.patterns)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("part", patternPartName (pt.part));
+        o->setProperty ("steps_per_bar", pt.stepsPerBar);
+        o->setProperty ("bars", pt.numBars);
+        for (auto& [piece, steps] : pt.rows)
+            o->setProperty (groove::patternPieceNames[piece], juce::String (steps));
+        patterns.add (juce::var (o));
+    }
+    song->setProperty ("patterns", patterns);
     if (analysis.sections.empty())
         song->setProperty ("notice", "No song yet: the musician has to pick the take's track in the plugin's Sidechain and play the song in Ableton from bar 1. It is analysed when playback stops.");
     return juce::var (song);
@@ -376,4 +389,74 @@ juce::String DrummerProcessor::sectionName (int section) const
     const auto& s = analysis.sections[(size_t) section];
     const int first = currentParams().firstBar + s.firstBar;
     return i18n::tr ("bars %1-%2", first + 1, first + s.numBars);
+}
+
+juce::String DrummerProcessor::patternPartName (int part)
+{
+    if (part == groove::Pattern::wholeSong)
+        return "song";
+    for (auto& [name, role] : roleIds())
+        if ((int) role == part)
+            return name;
+    return "song";
+}
+
+juce::var DrummerProcessor::setPattern (const juce::String& partText, const juce::var& rows)
+{
+    if (! analysis.isValid())
+        return outcome ("error", "There is no song yet");
+    int part = groove::Pattern::wholeSong;
+    if (partText != "song")
+    {
+        const auto it = roleIds().find (partText);
+        if (it == roleIds().end())
+            return outcome ("error", "Unknown part: " + partText + ". Use song or a role: intro, verse, pre_chorus, chorus, bridge, solo, outro, break");
+        part = (int) it->second;
+    }
+    auto* o = rows.getDynamicObject();
+    if (o == nullptr)
+        return outcome ("error", "Give the pattern as one string per piece");
+    juce::String error;
+    auto pattern = groove::parsePattern (o->getProperties(), error);
+    if (! pattern)
+        return outcome ("error", error);
+    pattern->part = part;
+
+    // Uno por sitio: el nuevo sustituye al que hubiera
+    auto& list = analysis.patterns;
+    list.erase (std::remove_if (list.begin(), list.end(), [part] (auto& p) { return p.part == part; }), list.end());
+    list.push_back (*pattern);
+    regenerate (false);
+
+    int sections = 0;
+    for (auto& s : analysis.sections)
+        sections += analysis.patternFor (s.role) == &list.back() ? 1 : 0;
+    const auto where = part == groove::Pattern::wholeSong ? juce::String ("the whole song") : "every " + partText;
+    noteAgent (part == groove::Pattern::wholeSong ? i18n::tr ("Own pattern in the whole song")
+                                                  : i18n::tr ("Own pattern in %1", i18n::tr (roleName ((SectionRole) part))));
+    auto done = "Pattern set for " + where + " (" + juce::String (pattern->numBars) + (pattern->numBars == 1 ? " bar" : " bars") + " of "
+              + juce::String (pattern->stepsPerBar) + " steps); it plays in " + juce::String (sections) + " of "
+              + juce::String ((int) analysis.sections.size()) + " sections";
+    if (sections == 0)
+        done << ". No section has that role yet: check the structure with get_song";
+    return outcome ("done", done);
+}
+
+juce::String DrummerProcessor::removePattern (const juce::String& partText)
+{
+    auto& list = analysis.patterns;
+    if (partText.isEmpty())
+        list.clear();
+    else
+    {
+        const auto it = roleIds().find (partText);
+        const int part = partText == "song" ? groove::Pattern::wholeSong : it != roleIds().end() ? (int) it->second : -2;
+        const auto before = list.size();
+        list.erase (std::remove_if (list.begin(), list.end(), [part] (auto& p) { return p.part == part; }), list.end());
+        if (list.size() == before)
+            return "There is no pattern for " + partText;
+    }
+    regenerate (false);
+    noteAgent (i18n::tr ("Back to the style's groove"));
+    return {};
 }

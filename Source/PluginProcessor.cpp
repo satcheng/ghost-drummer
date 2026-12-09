@@ -398,6 +398,8 @@ void DrummerProcessor::setAnalysis (SongAnalysis newAnalysis)
         for (auto& e : analysis.edits)
             if (e.toBeat <= newAnalysis.numBars * (double) newAnalysis.beatsPerBar)
                 newAnalysis.edits.push_back (e);
+    if (sameSong && newAnalysis.patterns.empty())
+        newAnalysis.patterns = analysis.patterns; // van por tipo de sección: valen con cualquier estructura
     if (sameSong && analysis.structureFromMusician && ! newAnalysis.structureFromMusician)
     {
         std::vector<Section> kept;

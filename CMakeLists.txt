@@ -32,6 +32,7 @@ set(CORE_SOURCES
     Source/analysis/AudioFile.cpp
     Source/analysis/Structure.cpp
     Source/generator/Generator.cpp
+    Source/groove/Pattern.cpp
     Source/listen/TakeRecorder.cpp
     Source/i18n/Strings.cpp
     Source/i18n/Spanish.cpp
@@ -100,7 +101,8 @@ target_sources(Tests PRIVATE
     Tests/RecorderTests.cpp
     Tests/McpTests.cpp
     Tests/EditTests.cpp
-    Tests/ConnectTests.cpp)
+    Tests/ConnectTests.cpp
+    Tests/PatternTests.cpp)
 target_include_directories(Tests PRIVATE Source Tests)
 target_compile_definitions(Tests PRIVATE
     JUCE_WEB_BROWSER=0
