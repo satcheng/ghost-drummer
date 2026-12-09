@@ -3,7 +3,7 @@
 class SamplerTests : public juce::UnitTest
 {
 public:
-    SamplerTests() : juce::UnitTest ("Sampler", "deGuevara") {}
+    SamplerTests() : juce::UnitTest ("Sampler", "GhostDrummer") {}
 
     void runTest() override
     {

@@ -3,7 +3,7 @@
 class I18nTests : public juce::UnitTest
 {
 public:
-    I18nTests() : juce::UnitTest ("Idioma", "deGuevara") {}
+    I18nTests() : juce::UnitTest ("Idioma", "GhostDrummer") {}
 
     void runTest() override
     {
