@@ -1,6 +1,7 @@
 #pragma once
 #include "control/Controls.h"
 #include <atomic>
+#include <string>
 
 // Conexión entre el plugin y ghost-drummer-mcp: un socket Unix en una carpeta del usuario con permisos
 // 0700, el socket con 0600 y, además, solo se atiende a procesos del mismo usuario. Por él viajan
@@ -13,8 +14,11 @@ juce::File socketDirectory();
 // Una línea no puede pasar de esto: lo que sobra cierra la conexión
 inline constexpr size_t maxLineBytes = 1 << 20;
 
-// Hilo del plugin que escucha en el socket. Atiende a un agente a la vez. Al destruirse deja de
-// escuchar, cierra la conexión y borra el socket.
+// Agentes conectados a la vez como mucho; los demás no entran hasta que se vaya alguno
+inline constexpr size_t maxClients = 8;
+
+// Hilo del plugin que escucha en el socket y atiende a todos los agentes conectados. Al destruirse
+// deja de escuchar, cierra las conexiones y borra el socket.
 class Server : private juce::Thread
 {
 public:
@@ -26,8 +30,14 @@ public:
     juce::File getSocketFile() const { return file; }
 
 private:
+    struct Client
+    {
+        int fd;
+        std::string buffer; // lo que ha llegado sin salto de línea todavía
+    };
+
     void run() override;
-    void serve (int client);
+    bool serve (Client&); // lee lo que haya y responde; false si hay que cerrar la conexión
 
     control::Controls& controls;
     juce::File file;

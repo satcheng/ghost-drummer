@@ -185,6 +185,23 @@ public:
                 expect (mcp::readLine (fd, pending, line, 3000));
                 expectEquals ((int) parse (line)["id"], 2);
 
+                beginTest ("Por el socket: varios agentes a la vez, sin que uno bloquee a otro");
+                {
+                    // Claude Desktop abre su puente al arrancar y lo deja abierto aunque no pregunte nada
+                    const int second = mcp::connectTo (file);
+                    expect (second >= 0);
+                    std::string pending2;
+                    expect (mcp::writeLine (second, R"({"jsonrpc":"2.0","id":7,"method":"ping"})"));
+                    expect (mcp::readLine (second, pending2, line, 3000), "el segundo agente recibe respuesta");
+                    expectEquals ((int) parse (line)["id"], 7);
+                    expect (mcp::writeLine (fd, R"({"jsonrpc":"2.0","id":8,"method":"ping"})"));
+                    expect (mcp::readLine (fd, pending, line, 3000), "y el primero sigue funcionando");
+                    expectEquals ((int) parse (line)["id"], 8);
+                    ::close (second);
+                    juce::Thread::sleep (300);
+                    expect (server.isConnected(), "sigue conectado mientras quede alguno");
+                }
+
                 ::close (fd);
                 for (int i = 0; i < 100 && server.isConnected(); ++i)
                     juce::Thread::sleep (10);

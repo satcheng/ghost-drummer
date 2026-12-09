@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <vector>
 
 namespace mcp
 {
@@ -86,59 +87,68 @@ void Server::run()
     }
     listening = true;
 
+    // Un solo hilo atiende a todos: cada agente abre su propio puente (Claude Desktop, Codex, una
+    // terminal...) y ninguno puede quedarse la conexión y dejar sin respuesta a los demás
+    std::vector<Client> clients;
+    std::vector<pollfd> polled;
     while (! threadShouldExit())
     {
-        pollfd p { fd, POLLIN, 0 };
-        if (::poll (&p, 1, 200) <= 0)
+        polled.assign (1, pollfd { fd, POLLIN, 0 });
+        for (const auto& c : clients)
+            polled.push_back ({ c.fd, POLLIN, 0 });
+        if (::poll (polled.data(), (nfds_t) polled.size(), 200) <= 0)
             continue;
-        const int client = ::accept (fd, nullptr, nullptr);
-        if (client < 0)
-            continue;
-        if (peerIsSameUser (client)) // solo procesos de este usuario
+
+        for (size_t i = clients.size(); i-- > 0;)
+            if (polled[i + 1].revents != 0 && ! serve (clients[i]))
+            {
+                ::close (clients[i].fd);
+                clients.erase (clients.begin() + (std::ptrdiff_t) i);
+            }
+
+        if ((polled[0].revents & POLLIN) != 0)
         {
-            noSigPipe (client);
-            connected = true;
-            serve (client);
-            connected = false;
+            const int client = ::accept (fd, nullptr, nullptr);
+            if (client >= 0 && peerIsSameUser (client) && clients.size() < maxClients) // solo procesos de este usuario
+            {
+                noSigPipe (client);
+                clients.push_back ({ client, {} });
+            }
+            else if (client >= 0)
+                ::close (client);
         }
-        ::close (client);
+        connected = ! clients.empty();
     }
 
+    for (const auto& c : clients)
+        ::close (c.fd);
+    connected = false;
     listening = false;
     ::close (fd);
     ::unlink (addr.sun_path);
 }
 
-void Server::serve (int client)
+bool Server::serve (Client& client)
 {
-    std::string buffer;
-    while (! threadShouldExit())
-    {
-        pollfd p { client, POLLIN, 0 };
-        const int ready = ::poll (&p, 1, 200);
-        if (ready < 0 && errno != EINTR)
-            return;
-        if (ready <= 0)
-            continue;
-        char chunk[4096];
-        const auto n = ::read (client, chunk, sizeof (chunk));
-        if (n <= 0)
-            return; // el agente se ha ido
-        buffer.append (chunk, (size_t) n);
+    char chunk[4096];
+    const auto n = ::read (client.fd, chunk, sizeof (chunk));
+    if (n < 0 && errno == EINTR)
+        return true;
+    if (n <= 0)
+        return false; // el agente se ha ido
+    client.buffer.append (chunk, (size_t) n);
 
-        for (auto nl = buffer.find ('\n'); nl != std::string::npos; nl = buffer.find ('\n'))
-        {
-            const auto line = juce::String::fromUTF8 (buffer.data(), (int) nl).trimEnd();
-            buffer.erase (0, nl + 1);
-            if (line.isEmpty())
-                continue;
-            const auto response = handle (controls, line);
-            if (response.isNotEmpty() && ! writeLine (client, response))
-                return;
-        }
-        if (buffer.size() > maxLineBytes)
-            return; // una línea enorme: no se guarda en memoria
+    for (auto nl = client.buffer.find ('\n'); nl != std::string::npos; nl = client.buffer.find ('\n'))
+    {
+        const auto line = juce::String::fromUTF8 (client.buffer.data(), (int) nl).trimEnd();
+        client.buffer.erase (0, nl + 1);
+        if (line.isEmpty())
+            continue;
+        const auto response = handle (controls, line);
+        if (response.isNotEmpty() && ! writeLine (client.fd, response))
+            return false;
     }
+    return client.buffer.size() <= maxLineBytes; // una línea enorme: no se guarda en memoria
 }
 
 int connectTo (const juce::File& socketFile)

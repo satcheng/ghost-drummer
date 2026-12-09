@@ -140,6 +140,7 @@ if(DG_BUILD_TOOLS)
     target_compile_definitions(Render PRIVATE
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
         JucePlugin_Name="Ghost Drummer"
+        JucePlugin_VersionString="${PROJECT_VERSION}"
         JUCE_MODAL_LOOPS_PERMITTED=1)
     target_link_libraries(Render PRIVATE DrummerData juce::juce_audio_utils juce::juce_dsp
                                  PUBLIC juce::juce_recommended_config_flags)
