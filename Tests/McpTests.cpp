@@ -66,7 +66,7 @@ juce::String call (const juce::String& tool, const juce::String& arguments)
 class McpTests : public juce::UnitTest
 {
 public:
-    McpTests() : juce::UnitTest ("MCP", "deGuevara") {}
+    McpTests() : juce::UnitTest ("MCP", "GhostDrummer") {}
 
     void runTest() override
     {
