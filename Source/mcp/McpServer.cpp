@@ -270,7 +270,7 @@ juce::String handle (control::Controls& controls, const juce::String& line)
     if (method == "initialize")
         return reply (id, object ({ { "protocolVersion", protocolVersion },
                                     { "capabilities", object ({ { "tools", juce::var (new juce::DynamicObject()) } }) },
-                                    { "serverInfo", object ({ { "name", "ghost-drummer" }, { "version", "0.1.0" } }) },
+                                    { "serverInfo", object ({ { "name", "ghost-drummer" }, { "version", "0.2.0" } }) },
                                     { "instructions", instructions() } }));
     if (method == "ping")
         return reply (id, juce::var (new juce::DynamicObject()));
