@@ -68,6 +68,17 @@ juce::var Bridge::setPart (const juce::String& role, const juce::String& from, c
     return callForObject ([role, from, to] (Controls& c) { return c.setPart (role, from, to); });
 }
 
+juce::var Bridge::setPattern (const juce::String& part, const juce::var& rows)
+{
+    const auto copy = juce::JSON::parse (juce::JSON::toString (rows, true)); // como en setStructure
+    return callForObject ([part, copy] (Controls& c) { return c.setPattern (part, copy); });
+}
+
+juce::String Bridge::removePattern (const juce::String& part)
+{
+    return call ([part] (Controls& c) { return c.removePattern (part); });
+}
+
 juce::String Bridge::useDetectedStructure()
 {
     return call ([] (Controls& c) { return c.useDetectedStructure(); });

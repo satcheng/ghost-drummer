@@ -126,6 +126,9 @@ public:
     juce::var setStructure (const juce::var& sections) override;
     juce::String useDetectedStructure() override;
     juce::var setPart (const juce::String& role, const juce::String& from, const juce::String& to) override;
+    juce::var setPattern (const juce::String& part, const juce::var& rows) override;
+    juce::String removePattern (const juce::String& part) override;
+    static juce::String patternPartName (int part); // como lo escribe el agente: song, verse...
 
     // Lo último que cambió el agente, para la interfaz: texto ya traducido y tramo en compases de la
     // toma (-1 si no es un tramo). serial cambia con cada cambio.

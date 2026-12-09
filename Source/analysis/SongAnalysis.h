@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_core/juce_core.h>
+#include "groove/Pattern.h"
 #include <array>
 #include <cmath>
 #include <string>
@@ -96,7 +97,22 @@ struct SongAnalysis
     std::vector<Section> sections;
     std::vector<Edit> edits;        // en el orden en que se pidieron; se aplican en ese orden
     bool structureFromMusician = false; // las secciones las dio el músico (por el agente), no el análisis
+    std::vector<groove::Pattern> patterns; // los del agente: como mucho uno para la canción y uno por tipo de sección
     static constexpr int maxEdits = 200;
+
+    // El patrón de las secciones de ese tipo: el suyo o, si no, el de toda la canción
+    const groove::Pattern* patternFor (SectionRole role) const
+    {
+        const groove::Pattern* song = nullptr;
+        for (auto& p : patterns)
+        {
+            if (p.part == (int) role)
+                return &p;
+            if (p.part == groove::Pattern::wholeSong)
+                song = &p;
+        }
+        return song;
+    }
 
     bool isValid() const { return numBars > 0 && (int) barEnergy.size() == numBars; }
     int stepsPerBar() const { return beatsPerBar * stepsPerBeat; }
@@ -117,7 +133,7 @@ struct SongAnalysis
     // ---- Persistencia (se guarda dentro del proyecto de Ableton) ----
     void write (juce::OutputStream& out) const
     {
-        out.writeInt (5); // versión
+        out.writeInt (6); // versión
         out.writeString (fileName);
         out.writeDouble (bpm);
         out.writeInt (beatsPerBar);
@@ -154,6 +170,9 @@ struct SongAnalysis
             out.writeFloat (e.amount);
         }
         out.writeBool (structureFromMusician);
+        out.writeInt ((int) patterns.size());
+        for (auto& p : patterns)
+            p.write (out);
         out.writeInt (endMarker);
     }
 
@@ -161,9 +180,10 @@ struct SongAnalysis
     // se usa como índice y se limpian los valores no finitos.
     bool read (juce::InputStream& in)
     {
-        // La 2 no guardaba el desfase; la 4 añade los cambios por tramos; la 5, de quién es la estructura
+        // La 2 no guardaba el desfase; la 4 añade los cambios por tramos; la 5, de quién es la
+        // estructura; la 6, los patrones del agente
         const int version = in.readInt();
-        if (version < 2 || version > 5)
+        if (version < 2 || version > 6)
             return false;
         fileName = in.readString();
         bpm = in.readDouble();
@@ -223,6 +243,20 @@ struct SongAnalysis
             }
         }
         structureFromMusician = version >= 5 && in.readBool();
+        patterns.clear();
+        if (version >= 6)
+        {
+            const int np = in.readInt();
+            if (np < 0 || np > numSectionRoles + 1)
+                return false;
+            for (int i = 0; i < np; ++i)
+            {
+                groove::Pattern p;
+                if (! p.read (in, numSectionRoles))
+                    return false;
+                patterns.push_back (std::move (p));
+            }
+        }
         if (in.readInt() != endMarker)
             return false;
 

@@ -29,6 +29,11 @@ struct Controls
     virtual juce::String useDetectedStructure() = 0; // vuelve a la que detectó el análisis
     // Corrige una sola parte («el estribillo empieza en el 0:45»); to vacío: hasta donde acababa
     virtual juce::var setPart (const juce::String& role, const juce::String& from, const juce::String& to) = 0;
+
+    // Patrón propio en vez del groove del estilo (ver groove/Pattern.h). part: "song" o un tipo de
+    // sección; rows: {"kick": "x...", ...}. {"done"} o {"error"}
+    virtual juce::var setPattern (const juce::String& part, const juce::var& rows) = 0;
+    virtual juce::String removePattern (const juce::String& part) = 0; // part vacío: todos
 };
 
 // Para usar Controls desde otro hilo: cada llamada se ejecuta en el hilo de mensajes, como si el
@@ -53,6 +58,8 @@ public:
     juce::var setStructure (const juce::var& sections) override;
     juce::String useDetectedStructure() override;
     juce::var setPart (const juce::String& role, const juce::String& from, const juce::String& to) override;
+    juce::var setPattern (const juce::String& part, const juce::var& rows) override;
+    juce::String removePattern (const juce::String& part) override;
 
     static constexpr int timeoutMs = 5000;
 

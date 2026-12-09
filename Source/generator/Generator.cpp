@@ -547,10 +547,14 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         //   en la intro, anticipa el groove de la sección que viene
         // - resto: el groove completo
         // Un parón calla, salvo que se le suba la intensidad: entonces toca la versión ligera
+        // Un patrón pedido para este tipo de sección se toca entero, aunque sea un parón o una intro floja
         enum class Mode { Tacet, Light, Full };
         const bool intro = s.role == SectionRole::Intro;
         const bool isBreak = s.role == SectionRole::Break;
-        const Mode sectionMode = isBreak ? (s.intensityOffset > 0.0f ? Mode::Light : Mode::Tacet)
+        const auto* pattern = a.patternFor (s.role);
+        const bool ownPattern = pattern != nullptr && pattern->part == (int) s.role;
+        const Mode sectionMode = ownPattern ? Mode::Full
+                        : isBreak ? (s.intensityOffset > 0.0f ? Mode::Light : Mode::Tacet)
                         : (intro && level < 0.3f) ? Mode::Tacet
                         : (level < 0.3f || (intro && level < 0.45f)) ? Mode::Light
                         : Mode::Full;
@@ -561,7 +565,12 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
         PerformedSection info;
         info.firstBar = p.firstBar + s.firstBar;
         info.numBars = s.numBars;
-        info.grooveName = sectionMode == Mode::Tacet ? "tacet" : sectionMode == Mode::Light ? g.name + " (light)" : g.name;
+        const auto playedName = pattern != nullptr ? std::string ("pattern") : g.name;
+        info.grooveName = sectionMode == Mode::Tacet ? "tacet" : sectionMode == Mode::Light ? playedName + " (light)" : playedName;
+        // Con patrón: sus pasos mandan (rejilla de tresillos si es de 12) y no se le añaden adornos
+        // ni bombos de los acentos; el feel del batería real sí, para que no suene a caja de ritmos
+        const bool triplets = pattern != nullptr ? pattern->stepsPerBar == 12 : tripletGrid;
+        const bool ornaments = basic && pattern == nullptr;
 
         const auto followSteps = sectionKickAccents (a, s, p.followAccents);
         const auto feelRef = feelReference (g);
@@ -579,7 +588,13 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
 
             // Un batería mantiene su patrón: el de manual, o dos compases del groove en bucle
             std::vector<groove::Hit> hits;
-            if (basic)
+            if (pattern != nullptr)
+            {
+                hits = pattern->bar (i);
+                const auto& steady = g.steadyBars;
+                applyFeel (hits, g.bars[(size_t) steady[(size_t) ((choice.start + i) % (int) steady.size())]], feelRef);
+            }
+            else if (basic)
             {
                 hits = basicBar (level, p.complexity, tripletGrid, i % 2 == 1);
                 const auto& steady = g.steadyBars;
@@ -629,7 +644,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             if (fillBar && entryEnd && ! (i == s.numBars - 1 && ! isLast))
             {
                 // La entrada acaba dentro de la sección: la banda entra en el compás siguiente
-                const int subdivision = p.style == groove::Shuffle ? 3 : (a.bpm > 150.0 || p.complexity < 0.25f) ? 2 : 4;
+                const int subdivision = triplets ? 3 : (a.bpm > 150.0 || p.complexity < 0.25f) ? 2 : 4;
                 const int from = 3 * ticksPerBeat - stepTicks / 4;
                 hits.erase (std::remove_if (hits.begin(), hits.end(), [&] (auto& h) { return h.offset >= from; }), hits.end());
                 fillHits = makeFill (1, subdivision, juce::jmax (0.45f, level), false, repertoire.fill (1, subdivision, 0));
@@ -650,7 +665,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                     fillBeats = juce::jmax (fillBeats, 1); // la entrada siempre acaba en anacrusa
                 if (fillBeats > 0)
                 {
-                    const int subdivision = p.style == groove::Shuffle ? 3 : (a.bpm > 150.0 || p.complexity < 0.25f) ? 2 : 4;
+                    const int subdivision = triplets ? 3 : (a.bpm > 150.0 || p.complexity < 0.25f) ? 2 : 4;
                     // Al bajar de energía el remate es más suave
                     const float fillLevel = rise < -0.15f ? level * 0.7f : juce::jmax (level, sectionLevel (next, p));
                     const int from = (4 - fillBeats) * ticksPerBeat - stepTicks / 4;
@@ -670,7 +685,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             // En la sección más fuerte, algunos finales de frase llevan el adorno de toms del tema; la
             // mano derecha deja el charles para tocarlos
             const bool phraseEnd = mode == Mode::Full && i % 4 == 3 && ! fillBar;
-            if (basic && phraseEnd && keyOf (s) == tomKey && repertoire.takeTomResource())
+            if (ornaments && phraseEnd && keyOf (s) == tomKey && repertoire.takeTomResource())
             {
                 const int fig = repertoire.tomFigure;
                 const int at = fig == 0 ? 2 * ticksPerBeat + stepTicks : 3 * ticksPerBeat + ticksPerBeat / 2;
@@ -687,7 +702,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                         hits.push_back ({ (int16_t) at, kit::Kick, 96 });
                 }
             }
-            else if (basic && phraseEnd)
+            else if (ornaments && phraseEnd)
             {
                 juce::Random orn ((juce::int64) p.seed * 31 + keyOf (s));
                 const int kind = orn.nextInt (3);
@@ -726,11 +741,11 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             }
 
             // Con backbeat, el bombo marca el 1 de cada compás: es lo que ancla al resto de la banda
-            if (backbeatStyle && mode == Mode::Full && ! hasPieceNear (hits, 0, stepTicks / 2, { kit::Kick }))
+            if (backbeatStyle && pattern == nullptr && mode == Mode::Full && ! hasPieceNear (hits, 0, stepTicks / 2, { kit::Kick }))
                 hits.push_back ({ 0, kit::Kick, 100 });
 
             // El bombo sigue los acentos que se repiten en la sección (no en el fill, ni encima de la caja)
-            if (! fillBar && mode == Mode::Full)
+            if (! fillBar && mode == Mode::Full && pattern == nullptr)
                 for (int k : followSteps)
                 {
                     const int tick = k * stepTicks;
@@ -746,7 +761,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
             // El charles abre y cierra poco: un punto intermedio que cambia despacio, algo más cerrado en
             // los tiempos y más suelto en los contratiempos; se abre en el «y» del 4 al cerrar la frase
             hatBase = juce::jlimit (0.12f, 0.35f, hatBase + 0.14f * hatRng.nextFloat() - 0.07f);
-            const int hatPhraseTick = 3 * ticksPerBeat + (tripletGrid ? ticksPerBeat * 2 / 3 : ticksPerBeat / 2);
+            const int hatPhraseTick = 3 * ticksPerBeat + (triplets ? ticksPerBeat * 2 / 3 : ticksPerBeat / 2);
             const auto groovePart = hits.size();
             hits.insert (hits.end(), fillHits.begin(), fillHits.end());
             for (size_t hi = 0; hi < hits.size(); ++hi)
@@ -755,7 +770,7 @@ Performance generate (const SongAnalysis& a, const groove::Library& lib, const P
                 const float gain = hi < groovePart ? barGain : 1.0f;
                 const int g16 = (int) std::lround (h.offset / (double) stepTicks) * stepTicks;
                 const int g3 = (int) std::lround (h.offset / (ticksPerBeat / 3.0)) * (ticksPerBeat / 3);
-                const int grid = (tripletGrid && std::abs (h.offset - g3) < std::abs (h.offset - g16)) ? g3 : g16;
+                const int grid = (triplets && std::abs (h.offset - g3) < std::abs (h.offset - g16)) ? g3 : g16;
                 const double offset = grid + (double) (h.offset - grid) * (double) timingScale;
 
                 DrumHit d;
