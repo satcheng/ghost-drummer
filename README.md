@@ -9,7 +9,9 @@ VST3 + AU instrument for macOS, built in C++ with JUCE 8.
 The interface is in English, or in Spanish when the system language is Spanish.
 
 ## Install
-There is no ready-made installer yet: for now you build it from source (see [Build](#build)). The build copies the VST3 and AU to `~/Library/Audio/Plug-Ins` and the MCP bridge (`ghost-drummer-mcp`, see below) to `~/Library/Application Support/Ghost Drummer/bin`. Then rescan plugins in your DAW.
+Download the installer from the [latest release](https://github.com/satcheng/ghost-drummer/releases/latest) (macOS, Apple Silicon and Intel; signed and notarized by Apple) and open it. It installs the VST3 and AU in `/Library/Audio/Plug-Ins` and the MCP bridge (`ghost-drummer-mcp`, see below) in `/Library/Application Support/Ghost Drummer/bin`. Then rescan plugins in your DAW.
+
+You can also build it from source (see [Build](#build)): the build copies everything to your user folder instead (`~/Library/...`). Use one or the other, or your DAW will list the plugin twice.
 
 Tested in Ableton Live on macOS. It is a standard VST3/AU instrument with a sidechain input, so other DAWs should work, but they haven't been tested yet (see the issues).
 
@@ -50,7 +52,7 @@ Tools: `get_song`, `set_style`, `set_setting` (intensity, complexity, feel, huma
 
 The plugin's **Agent** panel shows when an agent is connected and what it changed last, and the song view highlights it and marks every edit.
 
-How it connects: each plugin instance listens on a Unix socket in `~/Library/Application Support/Ghost Drummer/mcp/` (folder `0700`, socket `0600`, and only processes of the same user are served). `ghost-drummer-mcp` connects as soon as the agent starts it and talks to the most recently opened instance. If none is open, its tools say so, and it keeps looking every second, so the panel shows the agent as soon as you open Ableton. Everything coming from the agent is validated before it touches the plugin, and lines over 1 MB close the connection.
+How it connects: each plugin instance listens on a Unix socket in `~/Library/Application Support/Ghost Drummer/mcp/` (folder `0700`, socket `0600`, and only processes of the same user are served). `ghost-drummer-mcp` connects as soon as the agent starts it and talks to the most recently opened instance. Several agents can be connected at the same time. If none is open, its tools say so, and it keeps looking every second, so the panel shows the agent as soon as you open Ableton. Everything coming from the agent is validated before it touches the plugin, and lines over 1 MB close the connection.
 
 ## How it works
 - **Analysis** (`Source/analysis/`): onsets per sixteenth note (spectral flux, full band and low end), plus energy and chroma per bar. Structure comes from a self-similarity matrix: Foote novelty, boundaries every 4 or 8 bars, A/B/C labels and a role for each part (intro, verse, chorus, bridge, outro).
