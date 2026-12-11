@@ -211,8 +211,11 @@ juce::var toolList()
         tool ("set_style", "Change the drum style.",
               object ({ { "style", object ({ { "type", "string" }, { "enum", array ({ "Rock", "Pop", "Funk", "Hip-hop", "Latino", "Shuffle" }) } }) } }),
               array ({ "style" })),
-        tool ("set_setting", "Change a global setting: intensity, complexity, humanize, follow and room from 0 to 1; feel in ms from -30 (ahead) to 30 (behind); volume in dB from -36 to 6.",
-              object ({ { "name", object ({ { "type", "string" }, { "enum", array ({ "intensity", "complexity", "feel", "humanize", "follow", "room", "volume" }) } }) },
+        tool ("set_setting", "Change a global setting: intensity, complexity, humanize, follow and room from 0 to 1; feel in ms from -30 (ahead) to 30 (behind); volume in dB from -36 to 6. "
+              "Mix: kick, snare (with the side stick), hihat, toms and cymbals are each group's level in dB from -24 to 6 (0 is the kit's own balance); "
+              "compression from 0 (natural) to 1 (punchy, dense), 0.5 by default; brightness in dB from -6 (darker) to 6 (brighter).",
+              object ({ { "name", object ({ { "type", "string" }, { "enum", array ({ "intensity", "complexity", "feel", "humanize", "follow", "room", "volume",
+                                                                                            "kick", "snare", "hihat", "toms", "cymbals", "compression", "brightness" }) } }) },
                         { "value", object ({ { "type", "number" } }) } }),
               array ({ "name", "value" })),
         tool ("set_section", "Change one section (index from get_song): fill 1/0 at its end, crash 1/0 on entry, intensity from -0.5 to 0.5 on top of the global one. A Break is silent unless its intensity is above 0.",

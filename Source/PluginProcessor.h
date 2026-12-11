@@ -16,7 +16,9 @@
 namespace paramid
 {
 inline const juce::String style = "style", intensity = "intensity", complexity = "complexity", feel = "feel",
-                          humanize = "humanize", follow = "follow", startBar = "startBar", volume = "volume", room = "room";
+                          humanize = "humanize", follow = "follow", startBar = "startBar", volume = "volume", room = "room",
+                          kick = "kickLevel", snare = "snareLevel", hihat = "hihatLevel", toms = "tomsLevel",
+                          cymbals = "cymbalsLevel", compression = "compression", brightness = "brightness";
 }
 
 class DrummerProcessor : public juce::AudioProcessor,
@@ -170,6 +172,9 @@ private:
 
     std::atomic<float>* volumeDb = nullptr;
     std::atomic<float>* room = nullptr;
+    // Mezcla: nivel de cada grupo de piezas (dB), compresión en paralelo (0..1) y brillo (dB)
+    std::atomic<float>* kickDb = nullptr, * snareDb = nullptr, * hihatDb = nullptr, * tomsDb = nullptr, * cymbalsDb = nullptr;
+    std::atomic<float>* compression = nullptr, * brightnessDb = nullptr;
 
     // Bus de batería: compresión suave y sala corta, como en una mezcla real
     DrumBus bus;
