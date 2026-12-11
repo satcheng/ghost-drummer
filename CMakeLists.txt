@@ -9,6 +9,10 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 set(JUCE_DIR "${CMAKE_SOURCE_DIR}/../JUCE" CACHE PATH "Ruta a JUCE 8")
 add_subdirectory(${JUCE_DIR} juce)
 
+# Al compilar, copiar el plugin y el puente MCP a la carpeta del usuario para probarlos en el DAW.
+# scripts/package.sh lo apaga: el instalador pone su propia copia en /Library
+option(DG_COPY_AFTER_BUILD "Copiar el plugin y ghost-drummer-mcp a ~/Library al compilar" ON)
+
 juce_add_plugin(GhostDrummer
     COMPANY_NAME "Ghost Drummer"
     PRODUCT_NAME "Ghost Drummer"
@@ -24,7 +28,7 @@ juce_add_plugin(GhostDrummer
     FORMATS VST3 AU Standalone
     VST3_CATEGORIES Instrument Drum
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
-    COPY_PLUGIN_AFTER_BUILD TRUE)
+    COPY_PLUGIN_AFTER_BUILD ${DG_COPY_AFTER_BUILD})
 
 # Lógica sin interfaz: la comparten el plugin y los tests
 set(CORE_SOURCES
@@ -121,7 +125,7 @@ target_compile_definitions(ghost-drummer-mcp PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE
 target_link_libraries(ghost-drummer-mcp PRIVATE juce::juce_core juce::juce_events
                                     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 # Como el plugin, se copia al compilar a una ruta fija, la que se da al agente
-if(APPLE)
+if(APPLE AND DG_COPY_AFTER_BUILD)
     set(DG_MCP_INSTALL "$ENV{HOME}/Library/Application Support/Ghost Drummer/bin")
     add_custom_command(TARGET ghost-drummer-mcp POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${DG_MCP_INSTALL}"
