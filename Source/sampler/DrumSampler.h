@@ -63,8 +63,9 @@ public:
             v.active = false;
     }
 
-    // Volumen de cada pieza en la mezcla (0..2)
-    void setPieceGain (int piece, float gain) { pieceGain[(size_t) piece] = gain; }
+    // Nivel de la pieza en la mezcla, encima de su equilibrio de fábrica (1 = sin cambio). Vale para
+    // los golpes siguientes; los que ya suenan siguen igual
+    void setPieceLevel (int piece, float gain) { pieceLevel[(size_t) piece] = gain; }
 
     // Apertura del charles para los próximos golpes cerrados (0 cerrado .. 1 casi abierto). Llega por
     // CC4, el pedal del charles en las baterías electrónicas.
@@ -207,7 +208,7 @@ private:
         // Con muchas capas, cada una cubre poco margen de volumen
         const float layerPos = velocity * (float) layers - (float) layer;    // 0..1 dentro de la capa
         const float span = juce::jmin (0.45f, 1.8f / (float) layers);
-        const float gain = (1.0f - span + span * layerPos) * pieceGain[(size_t) piece] * gainScale;
+        const float gain = (1.0f - span + span * layerPos) * pieceGain[(size_t) piece] * pieceLevel[(size_t) piece] * gainScale;
 
         auto& v = findVoice();
         v.active   = true;
@@ -248,6 +249,7 @@ private:
     juce::Random rng { 1234 };
     // El charles va bajo en la mezcla: marca el tiempo sin tapar caja y bombo
     std::array<float, kit::NumPieces> pieceGain { 1.0f, 1.0f, 0.7f, 0.21f, 0.2f, 0.23f, 0.8f, 0.8f, 0.85f, 0.5f, 0.45f, 0.45f };
+    std::array<float, kit::NumPieces> pieceLevel = [] { std::array<float, kit::NumPieces> a; a.fill (1.0f); return a; }();
     float hatOpenness = 0.0f;
     std::array<Voice, 64> voices;
     double hostSampleRate = 44100.0;

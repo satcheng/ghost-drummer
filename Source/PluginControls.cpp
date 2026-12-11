@@ -30,6 +30,13 @@ juce::var DrummerProcessor::describeSong()
     globals->setProperty ("follow", p.followAccents);
     globals->setProperty ("room", room->load());
     globals->setProperty ("volume", volumeDb->load());
+    globals->setProperty ("kick", kickDb->load());
+    globals->setProperty ("snare", snareDb->load());
+    globals->setProperty ("hihat", hihatDb->load());
+    globals->setProperty ("toms", tomsDb->load());
+    globals->setProperty ("cymbals", cymbalsDb->load());
+    globals->setProperty ("compression", compression->load());
+    globals->setProperty ("brightness", brightnessDb->load());
     song->setProperty ("settings", juce::var (globals));
 
     juce::Array<juce::var> sections;
@@ -103,7 +110,9 @@ juce::String DrummerProcessor::setGlobal (const juce::String& name, double value
 {
     static const std::map<juce::String, juce::String> ids {
         { "intensity", paramid::intensity }, { "complexity", paramid::complexity }, { "feel", paramid::feel }, { "humanize", paramid::humanize },
-        { "follow", paramid::follow }, { "room", paramid::room }, { "volume", paramid::volume } };
+        { "follow", paramid::follow }, { "room", paramid::room }, { "volume", paramid::volume },
+        { "kick", paramid::kick }, { "snare", paramid::snare }, { "hihat", paramid::hihat }, { "toms", paramid::toms },
+        { "cymbals", paramid::cymbals }, { "compression", paramid::compression }, { "brightness", paramid::brightness } };
     if (! std::isfinite (value))
         return "value must be a number";
     auto it = ids.find (name);
@@ -115,7 +124,9 @@ juce::String DrummerProcessor::setGlobal (const juce::String& name, double value
     static const std::map<juce::String, juce::String> labels {
         { "intensity", i18n::tr ("Intensity") }, { "complexity", i18n::tr ("Complexity") }, { "feel", i18n::tr ("Feel") },
         { "humanize", i18n::tr ("Humanize") }, { "follow", i18n::tr ("Follow accents") }, { "room", i18n::tr ("Room") },
-        { "volume", i18n::tr ("Volume") } };
+        { "volume", i18n::tr ("Volume") }, { "kick", i18n::tr ("Kick") }, { "snare", i18n::tr ("Snare") },
+        { "hihat", i18n::tr ("Hi-hat") }, { "toms", i18n::tr ("Toms") }, { "cymbals", i18n::tr ("Cymbals") },
+        { "compression", i18n::tr ("Compression") }, { "brightness", i18n::tr ("Brightness") } };
     noteAgent (labels.at (name) + ": " + p->getCurrentValueAsText());
     return {};
 }

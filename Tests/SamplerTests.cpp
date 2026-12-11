@@ -105,6 +105,19 @@ public:
             expectGreaterThan (diff, 0.01f, "golpe " + juce::String (i + 2));
             previous = next;
         }
+
+        beginTest ("El nivel de una pieza en la mezcla escala sus golpes");
+        {
+            const auto energy = [&] (float level)
+            {
+                sampler->setPieceLevel (kit::Snare, level);
+                const auto b = hit();
+                return b.getRMSLevel (0, 0, b.getNumSamples());
+            };
+            const float full = energy (1.0f), half = energy (0.5f);
+            sampler->setPieceLevel (kit::Snare, 1.0f);
+            expectWithinAbsoluteError (half / full, 0.5f, 0.08f); // con otro round robin, algo de margen
+        }
     }
 };
 

@@ -38,6 +38,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::volume, 1 }, "Volume", NormalisableRange<float> (-36.0f, 6.0f), 0.0f,
                                                   AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction ([] (float v, int)
                                                   { return v <= -35.9f ? String ("Silent") : String (v, 1) + " dB"; })));
+
+    // Mezcla. Parámetros nuevos al final: los proyectos guardados siguen leyendo los de antes
+    auto db = AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction ([] (float v, int)
+              { return (v > 0.05f ? "+" : "") + String (v, 1) + " dB"; });
+    for (auto [pid, name] : { std::pair { &id::kick, "Kick" }, { &id::snare, "Snare" }, { &id::hihat, "Hi-hat" }, { &id::toms, "Toms" }, { &id::cymbals, "Cymbals" } })
+        l.add (std::make_unique<AudioParameterFloat> (ParameterID { *pid, 1 }, String (name) + " level", NormalisableRange<float> (-24.0f, 6.0f), 0.0f, db));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::compression, 1 }, "Compression", NormalisableRange<float> (0.0f, 1.0f), 0.5f, pct));
+    l.add (std::make_unique<AudioParameterFloat> (ParameterID { id::brightness, 1 }, "Brightness", NormalisableRange<float> (-6.0f, 6.0f), 0.0f, db));
     return l;
 }
 
@@ -151,6 +159,13 @@ DrummerProcessor::DrummerProcessor()
         params.addParameterListener (*p, this);
     volumeDb = params.getRawParameterValue (id::volume);
     room = params.getRawParameterValue (id::room);
+    kickDb = params.getRawParameterValue (id::kick);
+    snareDb = params.getRawParameterValue (id::snare);
+    hihatDb = params.getRawParameterValue (id::hihat);
+    tomsDb = params.getRawParameterValue (id::toms);
+    cymbalsDb = params.getRawParameterValue (id::cymbals);
+    compression = params.getRawParameterValue (id::compression);
+    brightnessDb = params.getRawParameterValue (id::brightness);
 
     bridge = std::make_shared<control::Bridge> (*this);
     {
@@ -268,6 +283,22 @@ void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
         }
     }
 
+    // Nivel de cada grupo de piezas en la mezcla
+    {
+        using namespace kit;
+        const auto gain = [] (std::atomic<float>* dB) { return juce::Decibels::decibelsToGain (dB->load()); };
+        const float kickGain = gain (kickDb), snareGain = gain (snareDb), hihatGain = gain (hihatDb), tomsGain = gain (tomsDb), cymbalsGain = gain (cymbalsDb);
+        sampler.setPieceLevel (Kick, kickGain);
+        for (auto p : { Snare, SideStick })
+            sampler.setPieceLevel (p, snareGain);
+        for (auto p : { HatClosed, HatPedal, HatOpen })
+            sampler.setPieceLevel (p, hihatGain);
+        for (auto p : { TomHigh, TomMid, TomFloor })
+            sampler.setPieceLevel (p, tomsGain);
+        for (auto p : { Crash, Ride, RideBell })
+            sampler.setPieceLevel (p, cymbalsGain);
+    }
+
     // Render a trozos entre eventos para que cada golpe caiga en su muestra exacta.
     // También suena lo que entre por MIDI (tocar el kit a mano o desde un clip).
     int pos = 0;
@@ -285,8 +316,8 @@ void DrummerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     sampler.render (buffer, pos, numSamples - pos);
     midi.clear();
 
-    // Bus: sala, compresión en paralelo y de bus, saturación
-    bus.process (buffer, room->load());
+    // Bus: sala, compresión en paralelo y de bus, brillo, saturación
+    bus.process (buffer, room->load(), compression->load(), brightnessDb->load());
 
     buffer.applyGain (juce::Decibels::decibelsToGain (volumeDb->load(), -36.0f));
 }

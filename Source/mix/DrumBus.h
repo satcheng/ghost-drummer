@@ -5,7 +5,8 @@
 // 1. Sala: el kit seco convolucionado con la respuesta de una habitación (envío).
 // 2. Compresión en paralelo: una copia muy comprimida mezclada por debajo da densidad sin quitar ataque.
 // 3. Compresión de bus suave que pega el kit y la sala.
-// 4. Saturación suave.
+// 4. Brillo: un shelving de agudos suave (0 dB = sin cambio).
+// 5. Saturación suave.
 // Se ejecuta en el hilo de audio: los búferes se reservan en prepare.
 // Para gastar poco: la sala va en convolución no uniforme (coste estable con buffers pequeños), no
 // se calcula con el knob a 0 y, tras un rato sin golpes (más que la cola de la sala), el bus no
@@ -39,10 +40,15 @@ public:
         idle = false;
         roomStale = false;
         crushBuf.setSize (2, juce::jmax (1, maxBlock));
+
+        currentSampleRate = sampleRate;
+        shelf.state = juce::dsp::IIR::Coefficients<float>::makeHighShelf (sampleRate, shelfHz, shelfQ, 1.0f);
+        shelf.prepare (spec);
+        shelfDb = 0.0f;
     }
 
-    // roomAmount 0..1 (knob Sala)
-    void process (juce::AudioBuffer<float>& buffer, float roomAmount)
+    // roomAmount 0..1 (knob Sala); compression 0..1 (0,5 = la mezcla de fábrica); brightnessDb -6..6
+    void process (juce::AudioBuffer<float>& buffer, float roomAmount, float compression = 0.5f, float brightnessDb = 0.0f)
     {
         const int n = buffer.getNumSamples();
         if (buffer.getNumChannels() != 2 || n == 0)
@@ -60,6 +66,7 @@ public:
                     room.reset();
                     crush.reset();
                     glue.reset();
+                    shelf.reset();
                     idle = true;
                 }
                 buffer.clear();
@@ -97,11 +104,21 @@ public:
 
         for (int ch = 0; ch < 2; ++ch)
         {
-            buffer.addFrom (ch, 0, crushBuf, ch, 0, n, parallelLevel);
+            buffer.addFrom (ch, 0, crushBuf, ch, 0, n, maxParallelLevel * juce::jlimit (0.0f, 1.0f, compression));
             if (roomOn)
                 buffer.addFrom (ch, 0, roomBuf, ch, 0, n, roomGain * roomAmount);
         }
         process (glue, buffer);
+
+        // Coeficientes nuevos solo si cambia el brillo; se copian en los que ya hay: no reserva memoria
+        brightnessDb = juce::jlimit (-6.0f, 6.0f, brightnessDb);
+        if (std::abs (brightnessDb - shelfDb) > 0.01f)
+        {
+            *shelf.state = juce::dsp::IIR::ArrayCoefficients<float>::makeHighShelf (currentSampleRate, shelfHz, shelfQ,
+                                                                                     juce::Decibels::decibelsToGain (brightnessDb));
+            shelfDb = brightnessDb;
+        }
+        process (shelf, buffer);
 
         // +2 dB de compensación y saturación suave (tanh casi lineal por debajo de -12 dBFS)
         const float makeup = juce::Decibels::decibelsToGain (2.0f);
@@ -164,13 +181,17 @@ private:
         processor.process (juce::dsp::ProcessContextReplacing<float> (blk));
     }
 
-    static constexpr float parallelLevel = 0.35f;
+    static constexpr float maxParallelLevel = 0.7f; // con compression 0,5 queda en 0,35, la mezcla de fábrica
+    static constexpr float shelfHz = 4000.0f, shelfQ = 0.707f;
     static constexpr float roomGain = 2.5f;  // con el knob al máximo, la cola queda ~11 dB por debajo del golpe
     static constexpr float drive = 1.3f;
     static constexpr float silenceLevel = 1.0e-6f; // -120 dBFS
     static constexpr double idleSeconds = 1.2;     // cola de la sala (0,77 s) y release de la compresión, con margen
 
     juce::dsp::Compressor<float> glue, crush;
+    juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>, juce::dsp::IIR::Coefficients<float>> shelf;
+    double currentSampleRate = 44100.0;
+    float shelfDb = 0.0f;
     // Cabeza en trozos del tamaño del bloque y cola en trozos de 1024: mismo resultado, menos coste con buffers pequeños
     juce::dsp::Convolution room { juce::dsp::Convolution::NonUniform { 1024 } };
     int idleAfterSamples = 0, silentSamples = 0;
