@@ -15,7 +15,8 @@ BUILD=build-release
 STAGE=$(mktemp -d)
 mkdir -p dist
 
-cmake -B "$BUILD" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+# Sin copias en ~/Library: con las de /Library que pone el instalador, el DAW vería el plugin dos veces
+cmake -B "$BUILD" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DDG_COPY_AFTER_BUILD=OFF
 cmake --build "$BUILD" --target GhostDrummer_VST3 GhostDrummer_AU ghost-drummer-mcp Tests -j8
 "$BUILD/Tests_artefacts/Release/Tests" > /dev/null
 
