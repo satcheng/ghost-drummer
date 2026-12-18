@@ -16,3 +16,6 @@ dist/
 # Instrucciones para el agente: se quedan en local
 CLAUDE.md
 docs/convenciones.md
+
+# Worktrees de tareas en paralelo
+.worktrees/
